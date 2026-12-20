@@ -59,4 +59,7 @@ jobs:
         with:
           packages-dir: dist/
           verbose: true
-          attestations: false
+          # PEP 740 provenance: each file is signed with this job's OIDC
+          # identity and the attestation is uploaded with it, so PyPI can show
+          # that the wheel and sdist came from this workflow in this repo.
+          attestations: true

@@ -29,3 +29,12 @@ def test_build_dependencies_never_run_with_pypi_oidc():
     assert "python -m pip install" not in publish
     assert "uses: actions/download-artifact@" in publish
     assert "uses: pypa/gh-action-pypi-publish@" in publish
+
+
+def test_pypi_uploads_carry_attestations():
+    # Both publish paths must sign what they upload. `attestations: false`
+    # would silently drop the provenance PyPI shows for each file.
+    for workflow in (WORKFLOW, WORKFLOW.with_name("publish.yml")):
+        source = workflow.read_text()
+        assert "attestations: true" in source, workflow.name
+        assert "attestations: false" not in source, workflow.name
