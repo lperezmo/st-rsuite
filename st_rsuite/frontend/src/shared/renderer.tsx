@@ -91,17 +91,27 @@ const langFallback: Record<string, string> = {
  * the browser locale maps to the closest RSuite key.
  * e.g. "ja-JP" → "ja_JP", "ja" → "ja_JP", "zh-TW" → "zh_TW"
  */
-function resolveLocaleKey(explicit: string | undefined): string | undefined {
-  if (explicit) return localeLoaders[explicit] ? explicit : undefined;
+function resolveLocaleKey(explicit: unknown): string | undefined {
+  // Own keys only. The locale string comes from app data (and the browser), so
+  // a plain lookup would accept "constructor" or "toString" as a known locale
+  // and then call an Object.prototype member as if it were a chunk loader.
+  const known = (key: string) => Object.hasOwn(localeLoaders, key);
+  if (explicit) {
+    return typeof explicit === "string" && known(explicit)
+      ? explicit
+      : undefined;
+  }
   const tag = navigator?.language;
   if (!tag) return undefined;
   // Try exact match: "ja-JP" → "ja_JP"
   const exact = tag.replace("-", "_");
-  if (localeLoaders[exact]) return exact;
+  if (known(exact)) return exact;
   // Try language-only fallback: "ja" → "ja_JP"
   const lang = tag.split("-")[0].toLowerCase();
-  const fallbackKey = langFallback[lang];
-  return fallbackKey && localeLoaders[fallbackKey] ? fallbackKey : undefined;
+  const fallbackKey = Object.hasOwn(langFallback, lang)
+    ? langFallback[lang]
+    : undefined;
+  return fallbackKey && known(fallbackKey) ? fallbackKey : undefined;
 }
 
 // Locales already fetched this page; shared across every widget instance.
@@ -150,8 +160,7 @@ export function createRsuiteRenderer<
     // the renderer, and that render is the only signal there is.
     const theme = getStreamlitRsuiteTheme(rootElement);
     applyStreamlitPrimaryPalette(rootElement);
-    const explicit = (data as Record<string, unknown>).locale as
-      string | undefined;
+    const explicit = (data as Record<string, unknown>).locale;
     const localeKey = resolveLocaleKey(explicit);
 
     const renderTree = () => {

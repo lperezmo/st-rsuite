@@ -493,7 +493,10 @@ export const iconRegistry: Record<string, IconType> = {
  * handle emoji/text fallback).
  */
 export function getIcon(name: string): IconType | undefined {
-  return iconRegistry[name];
+  // Own keys only: the name comes from app data, and a plain lookup would
+  // return Object.prototype members for names like "constructor", which React
+  // would then try to render as a component.
+  return Object.hasOwn(iconRegistry, name) ? iconRegistry[name] : undefined;
 }
 
 /**
