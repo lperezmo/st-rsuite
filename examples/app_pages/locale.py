@@ -9,7 +9,7 @@ disabled = st.session_state.get("disabled", False)
 st.markdown(
     "All st-rsuite components accept a `locale` parameter that switches "
     "calendar labels, month/day names, and button text to the target language. "
-    "RSuite ships 29 locales out of the box."
+    "RSuite ships 30 locales out of the box."
 )
 
 _LOCALES = [
@@ -69,7 +69,8 @@ selected = date_picker(
 # Available locales:
 # ar_EG, ca_ES, cs_CZ, da_DK, de_DE, en_GB, en_US,
 # es_AR, es_ES, fa_IR, fi_FI, fr_FR, gu_IN, hu_HU,
-# it_IT, ja_JP, kk_KZ, ko_KR, ne_NP, nl_NL, pl_PL,
-# pt_BR, ru_RU, sv_SE, th_TH, tr_TR, uk_UA, zh_CN, zh_TW''',
+# it_IT, ja_JP, kk_KZ, ko_KR, nb_NO, ne_NP, nl_NL,
+# pl_PL, pt_BR, ru_RU, sv_SE, th_TH, tr_TR, uk_UA,
+# zh_CN, zh_TW''',
         language="python",
     )
