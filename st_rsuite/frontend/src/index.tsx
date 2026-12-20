@@ -55,7 +55,9 @@ const registry: Record<string, FC<any>> = {
 
 const Dispatcher: FC<RendererProps> = ({ data, setStateValue }) => {
   const kind = typeof data.kind === "string" ? data.kind : "";
-  const Widget = registry[kind];
+  // Own keys only, so a kind such as "constructor" cannot resolve to an
+  // Object.prototype member and be rendered as a component.
+  const Widget = Object.hasOwn(registry, kind) ? registry[kind] : undefined;
   if (!Widget) {
     return (
       <div>Unknown st-rsuite widget kind: {kind || String(data.kind)}</div>

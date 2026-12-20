@@ -1,3 +1,11 @@
+[install]
+# Supply-chain cooldown: never resolve a package version published less than
+# seven days ago. Most malicious npm releases are caught and pulled within
+# days, so a week of delay keeps them out of the lockfile, and therefore out of
+# the bundle that ships in the wheel. A security fix that cannot wait can be
+# let through by naming the package in minimumReleaseAgeExcludes for that bump.
+minimumReleaseAge = 604800
+
 [fmt]
 # "auto" keeps CRLF working trees on Windows passing the check while CI checks
 # out LF.
