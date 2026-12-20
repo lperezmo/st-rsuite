@@ -67,11 +67,13 @@ export const langFallback: Record<string, string> = {
   ja: "ja_JP",
   kk: "kk_KZ",
   ko: "ko_KR",
-  // Browsers report Norwegian as "nb" (Bokmål) or the generic "no"; RSuite
-  // ships Bokmål only, so both land on it.
+  // Browsers report Norwegian as "nb" (Bokmål), "nn" (Nynorsk) or the generic
+  // "no". RSuite ships Bokmål only, so all three land on it: for a Nynorsk
+  // reader Bokmål is far closer than the English they would otherwise get.
   nb: "nb_NO",
   ne: "ne_NP",
   nl: "nl_NL",
+  nn: "nb_NO",
   no: "nb_NO",
   pl: "pl_PL",
   pt: "pt_BR",

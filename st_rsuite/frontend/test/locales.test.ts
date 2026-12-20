@@ -50,11 +50,13 @@ describe("resolveLocaleKey", () => {
     expect(resolveLocaleKey(null, "fr")).toBe("fr_FR");
   });
 
-  it("maps both Norwegian browser tags to Bokmål", () => {
+  it("maps every Norwegian browser tag to Bokmål", () => {
     expect(resolveLocaleKey(undefined, "nb-NO")).toBe("nb_NO");
     expect(resolveLocaleKey(undefined, "nb")).toBe("nb_NO");
     expect(resolveLocaleKey(undefined, "no")).toBe("nb_NO");
     expect(resolveLocaleKey(undefined, "no-NO")).toBe("nb_NO");
+    expect(resolveLocaleKey(undefined, "nn")).toBe("nb_NO");
+    expect(resolveLocaleKey(undefined, "nn-NO")).toBe("nb_NO");
   });
 
   it("returns nothing for an unsupported or missing browser tag", () => {
