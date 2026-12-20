@@ -1,6 +1,232 @@
 # CHANGELOG
 
 
+## v0.12.1 (2026-12-20)
+
+### Bug Fixes
+
+- **frontend**: Bump rsuite to 6.2.5, harden name lookups and CI
+  ([#33](https://github.com/lperezmo/st-rsuite/pull/33),
+  [`361b2b7`](https://github.com/lperezmo/st-rsuite/commit/361b2b795dc0e91e58a580cc2f231c47df386ccb))
+
+* fix(frontend): bump rsuite to 6.2.5 and add a 7-day release cooldown
+
+rsuite 6.1.2 -> 6.2.5, plus in-range bumps of react-icons, @rsuite/icons, vite, terser and
+  @vitejs/plugin-react.
+
+bunfig.toml now sets minimumReleaseAge to seven days, so the lockfile never resolves a version
+  published in the last week. rsuite 6.3.x (published 2026-12-16) is held back by that rule and
+  becomes eligible on 2026-12-23.
+
+* fix(frontend): resolve widget, icon and locale names by own key only
+
+The three name lookups took a string from app data and indexed a plain object, so names like
+  "constructor" resolved to Object.prototype members. A locale of "constructor" threw inside the
+  renderer; an icon or kind of that name was handed to React as a component.
+
+* ci: tighten workflow token handling and guard it with tests
+
+- release.yml: deny-by-default top-level permissions - checkouts that never push no longer leave the
+  token in .git/config - expression values reach run scripts through env, not interpolation -
+  dependabot: security updates for the SHA-pinned actions - test_workflow_hygiene.py keeps SHA
+  pinning, env-only expressions and top-level permissions from regressing
+
+* docs: add a security policy pointing at private vulnerability reporting
+
+* ci: keep the release concurrency comment next to its key
+
+### Build System
+
+- Bump pinned bun to 1.4.4 ([#30](https://github.com/lperezmo/st-rsuite/pull/30),
+  [`3fc0d4e`](https://github.com/lperezmo/st-rsuite/commit/3fc0d4e81fde8db4edcb06cbeb603079d34ff25d))
+
+* build: bump pinned bun to 1.4.4
+
+Moves the pinned Bun release and @types/bun from 1.4.x to 1.4.4, which carries security fixes. bun
+  fmt is stable since 1.4.4, but bun lint is not, so the format-and-lint job stays on canary; its
+  comment now says so.
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+* build: bump playwright to 1.64 for Ubuntu 26.04 runners
+
+ubuntu-latest now resolves to Ubuntu 26.04, which playwright 1.60 does not know, so 'playwright
+  install --with-deps' failed in every e2e job. 1.64 adds ubuntu26.04 to its native-deps table.
+
+---------
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+- Require Python 3.11 so the lock can take Pillow 13
+  ([`de56c13`](https://github.com/lperezmo/st-rsuite/commit/de56c138b6beb24aedd649033732d226caa091af))
+
+Pillow 13.0.0, which fixes the 24 advisories against 12.3.0, needs Python 3.11, and Python 3.10
+  reaches end of life this month. Raise requires-python, the classifiers, CI and docs to 3.11 and
+  refresh uv.lock (Pillow 13.0.0 via Streamlit 1.66.1).
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+- **frontend**: Bump bun to 1.5.0 and drop canary
+  ([#32](https://github.com/lperezmo/st-rsuite/pull/32),
+  [`2325672`](https://github.com/lperezmo/st-rsuite/commit/2325672292199488383ae36fe691f8416d433c2e))
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+- **frontend**: Bump vite to 8.3.7 and terser to 5.51.3
+  ([#31](https://github.com/lperezmo/st-rsuite/pull/31),
+  [`a8a3b32`](https://github.com/lperezmo/st-rsuite/commit/a8a3b3224d1faaf6f341333007d3716e47a9e772))
+
+vite 8.3.7 fixes the critical Dependabot advisory on vite 8.3.5 and terser 5.51.3 fixes the medium
+  advisory on terser 5.48.0.
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+- **frontend**: Move frontend tooling from npm to bun
+  ([`8ee0c95`](https://github.com/lperezmo/st-rsuite/commit/8ee0c95fb944d58c4943781f679a4b6b49f14ae9))
+
+bun.lock is migrated from package-lock.json with every resolved version unchanged, and the
+  production bundles build byte-identical. Scripts run build.mjs under bun,
+  cross-env/prettier/@types/node give way to bun's own env handling, bun fmt/lint (canary job) and
+  @types/bun.
+
+CI uses setup-bun pinned by SHA with bun-version-file, publish jobs skip the cache, and every other
+  action is pinned to a SHA too. A dependency snapshot workflow posts the bun.lock tree to the
+  dependency graph, which does not read bun.lock itself, and dependabot.yml uses the bun ecosystem.
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+### Chores
+
+- Bump demo app requirement to v0.12.0
+  ([`3e0ff18`](https://github.com/lperezmo/st-rsuite/commit/3e0ff18a38f08b1fc821354e569b937a5f035bb0))
+
+- Group Dependabot security updates into one PR per ecosystem
+  ([`ea83f1b`](https://github.com/lperezmo/st-rsuite/commit/ea83f1bc50eeefbb96fe40aad48fc7f093e06529))
+
+- **deps**: Bump source-map-js
+  ([`89051dc`](https://github.com/lperezmo/st-rsuite/commit/89051dc3b742d3df75686a0e76e2a86ac23a0ad5))
+
+Bumps the npm-security group with 1 update in the /st_rsuite/frontend directory:
+  [source-map-js](https://github.com/7rulnik/source-map-js).
+
+Updates `source-map-js` from 1.2.1 to 1.2.2 - [Release
+  notes](https://github.com/7rulnik/source-map-js/releases) -
+  [Changelog](https://github.com/7rulnik/source-map-js/blob/main/CHANGELOG.md) -
+  [Commits](https://github.com/7rulnik/source-map-js/compare/v1.2.1...v1.2.2)
+
+--- updated-dependencies: - dependency-name: source-map-js dependency-version: 1.2.2
+
+dependency-type: indirect
+
+dependency-group: npm-security ...
+
+Signed-off-by: dependabot[bot] <support@github.com>
+
+- **deps**: Bump the uv-security group across 1 directory with 3 updates
+  ([`3714107`](https://github.com/lperezmo/st-rsuite/commit/37141073c192f8bab6da3eb68b9269f64158a926))
+
+Bumps the uv-security group with 3 updates in the / directory:
+  [gitpython](https://github.com/gitpython-developers/GitPython),
+  [tornado](https://github.com/tornadoweb/tornado) and
+  [urllib3](https://github.com/urllib3/urllib3).
+
+Updates `gitpython` from 3.1.59 to 3.1.62 - [Release
+  notes](https://github.com/gitpython-developers/GitPython/releases) -
+  [Changelog](https://github.com/gitpython-developers/GitPython/blob/main/doc/source/changes.rst) -
+  [Commits](https://github.com/gitpython-developers/GitPython/compare/3.1.59...3.1.62)
+
+Updates `tornado` from 6.5.8 to 6.5.9 -
+  [Changelog](https://github.com/tornadoweb/tornado/blob/master/docs/releases.rst) -
+  [Commits](https://github.com/tornadoweb/tornado/compare/v6.5.8...v6.5.9)
+
+Updates `urllib3` from 2.7.0 to 2.8.0 - [Release notes](https://github.com/urllib3/urllib3/releases)
+  - [Changelog](https://github.com/urllib3/urllib3/blob/main/CHANGES.rst) -
+  [Commits](https://github.com/urllib3/urllib3/compare/2.7.0...2.8.0)
+
+--- updated-dependencies: - dependency-name: gitpython dependency-version: 3.1.62
+
+dependency-type: indirect
+
+dependency-group: uv-security
+
+- dependency-name: tornado dependency-version: 6.5.9
+
+- dependency-name: urllib3 dependency-version: 2.8.0
+
+dependency-group: uv-security ...
+
+Signed-off-by: dependabot[bot] <support@github.com>
+
+- **deps**: Clear lockfile security advisories
+  ([`5706a70`](https://github.com/lperezmo/st-rsuite/commit/5706a70ef42a4fb9fe6be1c6dcdcd12a85748c44))
+
+Bumps vite (and vitest where used) and certifi/tornado in uv.lock to their fixed releases. Pillow
+  stays at 12.3.0 because 13.0 needs Python 3.11.
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+### Code Style
+
+- **frontend**: Apply bun fmt
+  ([`6a890c2`](https://github.com/lperezmo/st-rsuite/commit/6a890c27572c44682b71b545a853e5e3b1c15d02))
+
+One-time reformat with bun fmt, no code changes.
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+### Continuous Integration
+
+- Give gh a repo when uploading release assets
+  ([`b6ade80`](https://github.com/lperezmo/st-rsuite/commit/b6ade80633de16d82b6cf9a4e8efbf7e58e19c4f))
+
+upload-release-assets only downloads an artifact and never checks the repository out, so gh had no
+  git remote to infer the target from and died with "fatal: not a git repository" before uploading
+  anything. The job has failed on every release since the upload was split out of publish: v0.10.1,
+  v0.11.0, v0.11.1 and v0.12.0 all have empty asset lists on their GitHub Release pages.
+
+PyPI publishing was never affected, since that is a separate job.
+
+Sets GH_REPO instead of adding a checkout, which is cheaper than cloning the repository only to
+  upload two files.
+
+- Skip the demo bump commit when the floor is already current
+  ([`7a0fc32`](https://github.com/lperezmo/st-rsuite/commit/7a0fc3276a9768b01f1c1debfda04c289fb4ee93))
+
+git commit exits non-zero with nothing staged, so a release whose floor examples/requirements.txt
+  already names would fail bump-demo and put a red X on an otherwise clean release. Checks for a
+  real change first.
+
+Also adds set -euo pipefail and quotes VERSION, matching the poll step above it.
+
+Ports the guard from lperezmo/st-mui#26.
+
+- Wait for PyPI before bumping the demo app
+  ([`195703a`](https://github.com/lperezmo/st-rsuite/commit/195703ad4ebff4def00638d1ec6214a733518458))
+
+bump-demo depended on release alone, so it ran alongside publish rather than after it. The bump
+  commit could land, and Streamlit Cloud could redeploy the demo against it, before the wheel had
+  been uploaded at all. A ">=" floor is no safer than an exact pin here: pip cannot satisfy a floor
+  above the newest published version.
+
+Adds publish to the job's needs and polls PyPI for an installable wheel before rewriting
+  examples/requirements.txt, with a ten minute ceiling and a short settle for CDN edges behind the
+  one this runner reaches.
+
+Ports the fix already applied to streamlit-aggrid-v2.
+
+### Refactoring
+
+- **frontend**: Clear the bun lint warnings
+  ([`888a0af`](https://github.com/lperezmo/st-rsuite/commit/888a0afb1c1aabaa2f4dbe4d1dde589b24e1eabb))
+
+- The ten `placement as any` casts become `as PickerPlacement`, rsuite's picker placement union (it
+  is not exported from the rsuite root, so it comes from DatePickerProps). - TimePicker and
+  TimeRangePicker pass each hide* builder only the fields it reads, so every useMemo lists exactly
+  its inputs. The predicates are the same as before.
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
 ## v0.12.0 (2026-09-12)
 
 ### Bug Fixes
