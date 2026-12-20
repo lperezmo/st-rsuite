@@ -33,8 +33,20 @@ def test_build_dependencies_never_run_with_pypi_oidc():
 
 def test_pypi_uploads_carry_attestations():
     # Both publish paths must sign what they upload. `attestations: false`
-    # would silently drop the provenance PyPI shows for each file.
-    for workflow in (WORKFLOW, WORKFLOW.with_name("publish.yml")):
-        source = workflow.read_text()
-        assert "attestations: true" in source, workflow.name
-        assert "attestations: false" not in source, workflow.name
+    # would silently drop the provenance PyPI shows for each file. Scoped to
+    # the step's own `with:` block so a comment elsewhere cannot satisfy it.
+    blocks = {
+        "release.yml": _job_block(WORKFLOW.read_text(), "publish", "bump-demo"),
+        "publish.yml": WORKFLOW.with_name("publish.yml")
+        .read_text()
+        .split("\n  publish:\n", 1)[1],
+    }
+    for name, block in blocks.items():
+        step = block.split("uses: pypa/gh-action-pypi-publish@", 1)[1]
+        inputs = [
+            line.strip()
+            for line in step.split("\n      - ", 1)[0].splitlines()
+            if not line.strip().startswith("#")
+        ]
+        assert "attestations: true" in inputs, name
+        assert "attestations: false" not in inputs, name
