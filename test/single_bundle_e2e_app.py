@@ -30,6 +30,7 @@ check_tree(
     key="check_tree",
 )
 date_picker(label="date_picker_ja", value=D1, locale="ja_JP", key="date_picker_ja")
+date_picker(label="date_picker_nb", value=D1, locale="nb_NO", key="date_picker_nb")
 
 pin = pin_input(length=6, value="123456", key="pin_input")
 st.html(f"<pre data-testid='echo-pin_input'>pin={pin}</pre>")

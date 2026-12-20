@@ -26,6 +26,7 @@ WIDGET_KEYS = [
     "time_picker",
     "check_tree",
     "date_picker_ja",
+    "date_picker_nb",
     "pin_input",
 ]
 
@@ -55,7 +56,7 @@ def rsuite_requests(page: Page, streamlit_app: StreamlitRunner):
 
 
 def test_one_bundle_fetch_for_many_widgets(page: Page, rsuite_requests: list[str]):
-    """Five widgets across four kinds share ONE entry-bundle fetch."""
+    """Six widgets across four kinds share ONE entry-bundle fetch."""
     entry_fetches = [
         url
         for url in rsuite_requests
@@ -85,4 +86,22 @@ def test_locale_chunk_loads_and_localizes(page: Page, rsuite_requests: list[str]
     ]
     assert len(locale_fetches) == 1, (
         f"expected exactly one ja_JP locale chunk fetch, saw {locale_fetches}"
+    )
+
+
+def test_norwegian_locale_is_available(page: Page, rsuite_requests: list[str]):
+    """nb_NO resolves to its own lazy chunk and the calendar renders Bokmål:
+    the footer's "today" shortcut reads "I dag" once the locale has loaded."""
+    page.locator(".st-key-date_picker_nb .rs-input").click()
+    expect(page.locator(".rs-picker-popup").last).to_contain_text(
+        "I dag", timeout=10000
+    )
+
+    locale_fetches = [
+        url
+        for url in rsuite_requests
+        if fnmatch.fnmatch(Path(urlparse(url).path).name, "chunk-nb_NO-*.js")
+    ]
+    assert len(locale_fetches) == 1, (
+        f"expected exactly one nb_NO locale chunk fetch, saw {locale_fetches}"
     )
