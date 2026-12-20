@@ -11,14 +11,14 @@ on:
     types: [completed]
     branches: [main]
 
-# Serialize releases: two pushes landing close together must not have their
-# semantic-release runs interleave. Never cancel in progress, a half-finished
-# publish is worse than a queued one.
 # Deny by default. Every job below names the permissions it needs, so a job
 # added later without its own block gets no token scopes instead of whatever
 # the repository default happens to be.
 permissions: {}
 
+# Serialize releases: two pushes landing close together must not have their
+# semantic-release runs interleave. Never cancel in progress, a half-finished
+# publish is worse than a queued one.
 concurrency:
   group: release-main
   cancel-in-progress: false
