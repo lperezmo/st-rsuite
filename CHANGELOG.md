@@ -1,6 +1,50 @@
 # CHANGELOG
 
 
+## v0.13.0 (2026-12-20)
+
+### Chores
+
+- Bump demo app requirement to v0.12.1
+  ([`515b92c`](https://github.com/lperezmo/st-rsuite/commit/515b92cff908a8ec0b1f08ac06fc938f4aab0220))
+
+### Continuous Integration
+
+- Publish PEP 740 attestations and remove the unused manual publish workflow
+  ([#34](https://github.com/lperezmo/st-rsuite/pull/34),
+  [`e93ffdf`](https://github.com/lperezmo/st-rsuite/commit/e93ffdf19b728c95d90128f147e1bc145d7277fa))
+
+* ci: publish PEP 740 attestations with PyPI uploads
+
+Both publish paths already use Trusted Publishing with id-token: write, which is all the attestation
+  step needs. A ci commit does not cut a release, so the first attested upload is the next real
+  release.
+
+* test: scope the attestation guard to the publish step; drop stray uv.lock change
+
+* ci: remove the unused manual publish workflow
+
+publish.yml was never registered as a trusted publisher on PyPI and has never run, so it could not
+  publish. release.yml is the only publishing path; a test now keeps it that way.
+
+### Features
+
+- Add the Norwegian (nb_NO) locale ([#35](https://github.com/lperezmo/st-rsuite/pull/35),
+  [`123af53`](https://github.com/lperezmo/st-rsuite/commit/123af53ed357461edf633f3eb353bb85da39c54e))
+
+* feat: add the Norwegian (nb_NO) locale
+
+RSuite 6.2 ships a Norwegian Bokmål locale that the wrapper did not expose. locale="nb_NO" now works
+  on every widget, and browsers reporting "nb" or "no" pick it up automatically when no locale is
+  passed.
+
+The locale table moves to src/shared/locales.ts so it can be unit tested; a test compares it with
+  the locales the installed rsuite ships, so the next one added upstream fails the build instead of
+  going unnoticed.
+
+* feat: fall back to Bokmål for Nynorsk browsers too
+
+
 ## v0.12.1 (2026-12-20)
 
 ### Bug Fixes
