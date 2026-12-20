@@ -14,6 +14,11 @@ on:
 # Serialize releases: two pushes landing close together must not have their
 # semantic-release runs interleave. Never cancel in progress, a half-finished
 # publish is worse than a queued one.
+# Deny by default. Every job below names the permissions it needs, so a job
+# added later without its own block gets no token scopes instead of whatever
+# the repository default happens to be.
+permissions: {}
+
 concurrency:
   group: release-main
   cancel-in-progress: false
@@ -48,8 +53,13 @@ jobs:
 
       - name: Refuse to release an untested tip
         id: guard
+        # Expression values reach the scripts in this file through env, never
+        # by interpolation into the script text, so no value can be parsed as
+        # shell.
+        env:
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          tested='${{ github.event.workflow_run.head_sha }}'
+          tested="$TESTED_SHA"
           tip="$(git rev-parse HEAD)"
           if [ "$tip" != "$tested" ]; then
             echo "Tests passed on $tested but main is now at $tip." >> "$GITHUB_STEP_SUMMARY"
@@ -83,6 +93,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.release.outputs.tag }}
+          # This job runs the frontend and Python build dependencies; none of
+          # them should find a token in .git/config.
+          persist-credentials: false
 
       # Build frontend
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -129,7 +142,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "${{ needs.release.outputs.tag }}" dist/* --clobber
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" dist/* --clobber
 
   publish:
     needs: [release, build-dist]
@@ -205,11 +219,12 @@ jobs:
           sleep 30
 
       - name: Bump demo app version requirement
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          VERSION="${{ needs.release.outputs.version }}"
           sed -i "s/st-rsuite>=.*/st-rsuite>=${VERSION}/" examples/requirements.txt
           # git commit exits non-zero with nothing staged, which would fail the
           # job over a floor that is already correct.

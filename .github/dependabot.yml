@@ -26,3 +26,18 @@ updates:
       bun-security:
         applies-to: security-updates
         patterns: ["*"]
+  # The workflows pin every action to a commit SHA, which nothing moves on its
+  # own. This keeps those pins covered by security updates.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Security updates only: a limit of 0 turns off routine version-update PRs.
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
