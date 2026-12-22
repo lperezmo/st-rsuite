@@ -11,7 +11,11 @@ import {
   useAnchoredPopup,
   type PickerPlacement,
 } from "../shared/useAnchoredPopup";
-import { toISOValue, parseISOValue } from "../shared/dateValue";
+import {
+  isUnfinishedDate,
+  toISOValue,
+  parseISOValue,
+} from "../shared/dateValue";
 
 export type DatePickerState = {
   selected_date: string | null;
@@ -118,9 +122,10 @@ const DatePickerComponent: FC<Props> = ({ data, setStateValue }) => {
       emitSelected(newValue);
       if (
         newValue &&
-        isDateOutsideLimits(newValue, shouldDisableDate, format)
+        (isUnfinishedDate(newValue) ||
+          isDateOutsideLimits(newValue, shouldDisableDate, format))
       ) {
-        // Python keeps the last allowed date while the field shows the error.
+        // Python keeps the last valid date while the field shows the error.
         return;
       }
       const iso = toISOValue(newValue, withTime);

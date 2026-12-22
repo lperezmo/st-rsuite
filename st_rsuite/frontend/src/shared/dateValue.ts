@@ -40,3 +40,12 @@ export function parseISOValue(val: string | null | undefined): Date | null {
   const d = new Date(text);
   return isNaN(d.getTime()) ? null : d;
 }
+
+/**
+ * Whether a date typed into a field is still being typed. RSuite reports every
+ * keystroke: an invalid Date while a segment is empty, and the years 2, 20 and
+ * 202 on the way to 2026. Null is not unfinished, it is a cleared field.
+ */
+export function isUnfinishedDate(d: Date | null | undefined): boolean {
+  return !!d && (isNaN(d.getTime()) || d.getFullYear() < 1000);
+}

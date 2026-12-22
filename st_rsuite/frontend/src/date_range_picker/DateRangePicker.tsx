@@ -13,7 +13,11 @@ import {
   useAnchoredPopup,
   type PickerPlacement,
 } from "../shared/useAnchoredPopup";
-import { toISOValue, parseISOValue } from "../shared/dateValue";
+import {
+  isUnfinishedDate,
+  toISOValue,
+  parseISOValue,
+} from "../shared/dateValue";
 
 export type DateRangePickerState = {
   start_date: string | null;
@@ -138,14 +142,15 @@ const DateRangePickerComponent: FC<Props> = ({ data, setStateValue }) => {
       const typed = event?.target instanceof HTMLInputElement;
       if (
         newValue &&
-        typed &&
-        (newValue[1] < newValue[0] ||
-          newValue.some(
-            (date) =>
-              date && isDateOutsideLimits(date, shouldDisableDate, format),
-          ))
+        (newValue.some(isUnfinishedDate) ||
+          (typed &&
+            (newValue[1] < newValue[0] ||
+              newValue.some(
+                (date) =>
+                  date && isDateOutsideLimits(date, shouldDisableDate, format),
+              ))))
       ) {
-        // Python keeps the last allowed range while the field shows the error.
+        // Python keeps the last valid range while the field shows the error.
         return;
       }
       const s = newValue ? toISOValue(newValue[0], withTime) : null;

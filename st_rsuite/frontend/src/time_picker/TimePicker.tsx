@@ -2,6 +2,7 @@ import { FC, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { TimePicker as RsuiteTimePicker } from "rsuite";
 import { useSyncedValue, keyOfScalar } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import {
   buildDisableHiddenHours,
   buildHideHours,
@@ -122,8 +123,11 @@ const TimePickerComponent: FC<Props> = ({ data, setStateValue }) => {
   const handleChange = useCallback(
     (newValue: Date | null) => {
       emitSelected(newValue);
-      if (newValue && disableHiddenHours?.(newValue)) {
-        // Python keeps the last allowed time while the field shows the error.
+      if (
+        newValue &&
+        (isUnfinishedDate(newValue) || disableHiddenHours?.(newValue))
+      ) {
+        // Python keeps the last valid time while the field shows the error.
         return;
       }
       const iso = toISOTime(newValue);

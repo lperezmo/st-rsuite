@@ -3,6 +3,7 @@ import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { TimeRangePicker as RsuiteTimeRangePicker } from "rsuite";
 import type { DateRange } from "rsuite/DateRangePicker";
 import { useSyncedValue, keyOfPair } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import {
   buildDisableHiddenHours,
   buildHideHours,
@@ -125,8 +126,12 @@ const TimeRangePickerComponent: FC<Props> = ({ data, setStateValue }) => {
   const handleChange = useCallback(
     (newValue: DateRange | null) => {
       emitSelected(newValue);
-      if (disableHiddenHours && newValue?.some(disableHiddenHours)) {
-        // Python keeps the last allowed range while the field shows the error.
+      if (
+        newValue?.some(
+          (time) => isUnfinishedDate(time) || disableHiddenHours?.(time),
+        )
+      ) {
+        // Python keeps the last valid range while the field shows the error.
         return;
       }
       const s = newValue ? toISOTime(newValue[0]) : null;
