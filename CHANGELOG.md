@@ -1,6 +1,22 @@
 # CHANGELOG
 
 
+## v0.13.1 (2026-12-22)
+
+### Bug Fixes
+
+- 12-hour limits and typed dates and times ([#36](https://github.com/lperezmo/st-rsuite/pull/36),
+  [`c09ea9b`](https://github.com/lperezmo/st-rsuite/commit/c09ea9b771f6c11444f1c69fbf6d8909f0f276b3))
+
+* fix: apply hour limits to the 12-hour clock of the time pickers * fix: do not return typed dates
+  outside the limits * fix: do not return incomplete typed dates and times
+
+### Chores
+
+- Bump demo app requirement to v0.13.0
+  ([`5f376d6`](https://github.com/lperezmo/st-rsuite/commit/5f376d654dc2faf7ef9d29bca0140e2a682623b9))
+
+
 ## v0.13.0 (2026-12-20)
 
 ### Chores
