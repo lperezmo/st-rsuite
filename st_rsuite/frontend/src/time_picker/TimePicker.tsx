@@ -1,11 +1,14 @@
-import { FC, useCallback, useId, useMemo } from "react";
+import { FC, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { TimePicker as RsuiteTimePicker } from "rsuite";
 import { useSyncedValue, keyOfScalar } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import {
+  buildDisableHiddenHours,
   buildHideHours,
   buildHideMinutes,
   buildHideSeconds,
+  toMeridiemCells,
 } from "../shared/timeConstraints";
 import { FieldLabel } from "../shared/FieldLabel";
 import {
@@ -93,21 +96,46 @@ const TimePickerComponent: FC<Props> = ({ data, setStateValue }) => {
     () => parseTime(value),
   );
 
-  const handleChange = useCallback(
-    (newValue: Date | null) => {
-      const iso = toISOTime(newValue);
-      emitSelected(newValue);
-      setStateValue("selected_time", iso);
-    },
-    [emitSelected, setStateValue],
-  );
-
   // Each builder gets only the fields it reads, so its memo depends on exactly
   // those and nothing else.
   const hideHours = useMemo(
     () => buildHideHours({ hiddenHours, minHour, maxHour }),
     [hiddenHours, minHour, maxHour],
   );
+  const disableHiddenHours = useMemo(
+    () => buildDisableHiddenHours(hideHours),
+    [hideHours],
+  );
+  // The time selected in the open panel, before OK. Null follows `selected`.
+  const [panelTime, setPanelTime] = useState<Date | null>(null);
+  useEffect(() => setPanelTime(null), [selected]);
+  const isPM = ((panelTime ?? selected)?.getHours() ?? 0) >= 12;
+  const hideHourCells = useMemo(
+    () => (showMeridiem ? toMeridiemCells(hideHours, isPM) : hideHours),
+    [hideHours, isPM, showMeridiem],
+  );
+  const closePopup = popup.onClose;
+  const handleClose = useCallback(() => {
+    setPanelTime(null);
+    closePopup();
+  }, [closePopup]);
+
+  const handleChange = useCallback(
+    (newValue: Date | null) => {
+      emitSelected(newValue);
+      if (
+        newValue &&
+        (isUnfinishedDate(newValue) || disableHiddenHours?.(newValue))
+      ) {
+        // Python keeps the last valid time while the field shows the error.
+        return;
+      }
+      const iso = toISOTime(newValue);
+      setStateValue("selected_time", iso);
+    },
+    [disableHiddenHours, emitSelected, setStateValue],
+  );
+
   const hideMinutes = useMemo(
     () => buildHideMinutes({ hiddenMinutes }),
     [hiddenMinutes],
@@ -134,7 +162,8 @@ const TimePickerComponent: FC<Props> = ({ data, setStateValue }) => {
         placeholder={placeholder || undefined}
         ref={popup.ref}
         onOpen={popup.onOpen}
-        onClose={popup.onClose}
+        onClose={handleClose}
+        onSelect={setPanelTime}
         placement={placement as PickerPlacement}
         disabled={disabled}
         cleanable={cleanable}
@@ -142,7 +171,9 @@ const TimePickerComponent: FC<Props> = ({ data, setStateValue }) => {
         showMeridiem={showMeridiem}
         editable={editable}
         loading={loading}
-        hideHours={hideHours}
+        hideHours={hideHourCells}
+        // Reaches the date picker this wraps, but is missing from its types.
+        {...{ shouldDisableDate: disableHiddenHours }}
         hideMinutes={hideMinutes}
         hideSeconds={hideSeconds}
         style={{ width: "100%" }}

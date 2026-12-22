@@ -3,10 +3,13 @@ import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { TimeRangePicker as RsuiteTimeRangePicker } from "rsuite";
 import type { DateRange } from "rsuite/DateRangePicker";
 import { useSyncedValue, keyOfPair } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import {
+  buildDisableHiddenHours,
   buildHideHours,
   buildHideMinutes,
   buildHideSeconds,
+  toMeridiemCells,
 } from "../shared/timeConstraints";
 import { FieldLabel } from "../shared/FieldLabel";
 import {
@@ -103,23 +106,42 @@ const TimeRangePickerComponent: FC<Props> = ({ data, setStateValue }) => {
     },
   );
 
-  const handleChange = useCallback(
-    (newValue: DateRange | null) => {
-      const s = newValue ? toISOTime(newValue[0]) : null;
-      const e = newValue ? toISOTime(newValue[1]) : null;
-      emitSelected(newValue);
-      setStateValue("start_time", s);
-      setStateValue("end_time", e);
-    },
-    [emitSelected, setStateValue],
-  );
-
   // Each builder gets only the fields it reads, so its memo depends on exactly
   // those and nothing else.
   const hideHours = useMemo(
     () => buildHideHours({ hiddenHours, minHour, maxHour }),
     [hiddenHours, minHour, maxHour],
   );
+  const disableHiddenHours = useMemo(
+    () => buildDisableHiddenHours(hideHours),
+    [hideHours],
+  );
+  // The two panels share this predicate and RSuite does not report their AM/PM,
+  // so hide only the hours that neither half of the day allows.
+  const hideHourCells = useMemo(
+    () => (showMeridiem ? toMeridiemCells(hideHours) : hideHours),
+    [hideHours, showMeridiem],
+  );
+
+  const handleChange = useCallback(
+    (newValue: DateRange | null) => {
+      emitSelected(newValue);
+      if (
+        newValue?.some(
+          (time) => isUnfinishedDate(time) || disableHiddenHours?.(time),
+        )
+      ) {
+        // Python keeps the last valid range while the field shows the error.
+        return;
+      }
+      const s = newValue ? toISOTime(newValue[0]) : null;
+      const e = newValue ? toISOTime(newValue[1]) : null;
+      setStateValue("start_time", s);
+      setStateValue("end_time", e);
+    },
+    [disableHiddenHours, emitSelected, setStateValue],
+  );
+
   const hideMinutes = useMemo(
     () => buildHideMinutes({ hiddenMinutes }),
     [hiddenMinutes],
@@ -154,7 +176,9 @@ const TimeRangePickerComponent: FC<Props> = ({ data, setStateValue }) => {
         showMeridiem={showMeridiem}
         editable={editable}
         loading={loading}
-        hideHours={hideHours}
+        hideHours={hideHourCells}
+        // Reaches the date picker this wraps, but is missing from its types.
+        {...{ shouldDisableDate: disableHiddenHours }}
         hideMinutes={hideMinutes}
         hideSeconds={hideSeconds}
         style={{ width: "100%" }}

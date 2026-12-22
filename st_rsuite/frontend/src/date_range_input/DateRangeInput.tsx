@@ -2,6 +2,7 @@ import { FC, useCallback, useId } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { DateRangeInput as RsuiteDateRangeInput } from "rsuite";
 import { useSyncedValue, keyOfPair } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import { FieldLabel } from "../shared/FieldLabel";
 
 // RSuite's DateRangeInput onChange/value use a nullable-element tuple, unlike
@@ -74,9 +75,13 @@ const DateRangeInputComponent: FC<Props> = ({ data, setStateValue }) => {
 
   const handleChange = useCallback(
     (newValue: DateRangeValue) => {
+      emitSelected(newValue);
+      if (newValue?.some(isUnfinishedDate)) {
+        // Python keeps the last full range while the user is typing.
+        return;
+      }
       const s = newValue ? toISODate(newValue[0]) : null;
       const e = newValue ? toISODate(newValue[1]) : null;
-      emitSelected(newValue);
       setStateValue("start_date", s);
       setStateValue("end_date", e);
     },

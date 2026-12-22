@@ -2,6 +2,7 @@ import { FC, useCallback, useId } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { DateInput as RsuiteDateInput } from "rsuite";
 import { useSyncedValue, keyOfScalar } from "../shared/useSyncedValue";
+import { isUnfinishedDate } from "../shared/dateValue";
 import { FieldLabel } from "../shared/FieldLabel";
 
 export type DateInputState = {
@@ -53,8 +54,12 @@ const DateInputComponent: FC<Props> = ({ data, setStateValue }) => {
 
   const handleChange = useCallback(
     (newValue: Date | null) => {
-      const iso = toISODate(newValue);
       emitSelected(newValue);
+      if (isUnfinishedDate(newValue)) {
+        // Python keeps the last full date while the user is typing.
+        return;
+      }
+      const iso = toISODate(newValue);
       setStateValue("selected_date", iso);
     },
     [emitSelected, setStateValue],

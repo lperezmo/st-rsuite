@@ -1,16 +1,23 @@
-import { FC, useCallback, useId, useMemo } from "react";
+import { FC, SyntheticEvent, useCallback, useId, useMemo } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { DateRangePicker as RsuiteDateRangePicker } from "rsuite";
 import type { DateRange } from "rsuite/DateRangePicker";
 import { useSyncedValue, keyOfPair } from "../shared/useSyncedValue";
-import { buildShouldDisableDate } from "../shared/dateConstraints";
+import {
+  buildShouldDisableDate,
+  isDateOutsideLimits,
+} from "../shared/dateConstraints";
 import { buildRanges, SerializedRange } from "../shared/rangePresets";
 import { FieldLabel } from "../shared/FieldLabel";
 import {
   useAnchoredPopup,
   type PickerPlacement,
 } from "../shared/useAnchoredPopup";
-import { toISOValue, parseISOValue } from "../shared/dateValue";
+import {
+  isUnfinishedDate,
+  toISOValue,
+  parseISOValue,
+} from "../shared/dateValue";
 
 export type DateRangePickerState = {
   start_date: string | null;
@@ -128,14 +135,30 @@ const DateRangePickerComponent: FC<Props> = ({ data, setStateValue }) => {
   }, [defaultCalendarValue]);
 
   const handleChange = useCallback(
-    (newValue: DateRange | null) => {
+    (newValue: DateRange | null, event?: SyntheticEvent) => {
+      emitSelected(newValue);
+      // RSuite checks a range before it can be clicked. A one-tap week may
+      // end on a disabled day, so only typed ranges are checked here.
+      const typed = event?.target instanceof HTMLInputElement;
+      if (
+        newValue &&
+        (newValue.some(isUnfinishedDate) ||
+          (typed &&
+            (newValue[1] < newValue[0] ||
+              newValue.some(
+                (date) =>
+                  date && isDateOutsideLimits(date, shouldDisableDate, format),
+              ))))
+      ) {
+        // Python keeps the last valid range while the field shows the error.
+        return;
+      }
       const s = newValue ? toISOValue(newValue[0], withTime) : null;
       const e = newValue ? toISOValue(newValue[1], withTime) : null;
-      emitSelected(newValue);
       setStateValue("start_date", s);
       setStateValue("end_date", e);
     },
-    [emitSelected, setStateValue, withTime],
+    [emitSelected, format, setStateValue, shouldDisableDate, withTime],
   );
 
   return (
