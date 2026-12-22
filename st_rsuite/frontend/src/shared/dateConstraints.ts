@@ -54,3 +54,24 @@ export function buildShouldDisableDate(
     return false;
   };
 }
+
+/**
+ * Whether a picked date is outside the limits, by the rule RSuite uses for its
+ * OK button: a format without a day picks a month, which is allowed as long as
+ * one of its days is.
+ */
+export function isDateOutsideLimits(
+  date: Date,
+  shouldDisableDate: ((date: Date) => boolean) | undefined,
+  format: string,
+): boolean {
+  if (!shouldDisableDate || isNaN(date.getTime())) return false;
+  if (!/[yY]/.test(format) || !/[ML]/.test(format) || /[dD]/.test(format)) {
+    return shouldDisableDate(date);
+  }
+  const day = new Date(date.getFullYear(), date.getMonth(), 1);
+  for (; day.getMonth() === date.getMonth(); day.setDate(day.getDate() + 1)) {
+    if (!shouldDisableDate(day)) return false;
+  }
+  return true;
+}

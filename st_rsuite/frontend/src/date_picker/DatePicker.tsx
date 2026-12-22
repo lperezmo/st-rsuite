@@ -2,7 +2,10 @@ import { FC, useCallback, useId, useMemo } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { DatePicker as RsuiteDatePicker } from "rsuite";
 import { useSyncedValue, keyOfScalar } from "../shared/useSyncedValue";
-import { buildShouldDisableDate } from "../shared/dateConstraints";
+import {
+  buildShouldDisableDate,
+  isDateOutsideLimits,
+} from "../shared/dateConstraints";
 import { FieldLabel } from "../shared/FieldLabel";
 import {
   useAnchoredPopup,
@@ -112,11 +115,18 @@ const DatePickerComponent: FC<Props> = ({ data, setStateValue }) => {
 
   const handleChange = useCallback(
     (newValue: Date | null) => {
-      const iso = toISOValue(newValue, withTime);
       emitSelected(newValue);
+      if (
+        newValue &&
+        isDateOutsideLimits(newValue, shouldDisableDate, format)
+      ) {
+        // Python keeps the last allowed date while the field shows the error.
+        return;
+      }
+      const iso = toISOValue(newValue, withTime);
       setStateValue("selected_date", iso);
     },
-    [emitSelected, setStateValue, withTime],
+    [emitSelected, format, setStateValue, shouldDisableDate, withTime],
   );
 
   return (
