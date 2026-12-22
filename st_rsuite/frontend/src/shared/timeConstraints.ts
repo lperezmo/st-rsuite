@@ -35,6 +35,35 @@ export function buildHideHours(
   };
 }
 
+/**
+ * With a 12-hour clock RSuite asks about cells 0-11 and does not say whether
+ * AM or PM is selected. Turn the 24-hour predicate into one for those cells.
+ * When `isPM` is unknown, a cell stays visible if either half of the day
+ * allows it.
+ */
+export function toMeridiemCells(
+  hideHours: ((hour: number) => boolean) | undefined,
+  isPM?: boolean,
+): ((cell: number) => boolean) | undefined {
+  if (!hideHours) return undefined;
+  if (isPM === undefined) {
+    return (cell) => hideHours(cell) && hideHours(cell + 12);
+  }
+  return (cell) => hideHours(isPM ? cell + 12 : cell);
+}
+
+/**
+ * Whether a picked time falls in a hidden hour. Hiding only removes cells, but
+ * the AM/PM switch, the "now" shortcut and typing can still get there. Passed
+ * as `shouldDisableDate`, which marks the time as an error and disables OK.
+ * Typing into an empty range leaves its other end undefined, which is allowed.
+ */
+export function buildDisableHiddenHours(
+  hideHours: ((hour: number) => boolean) | undefined,
+): ((date: Date | null | undefined) => boolean) | undefined {
+  return hideHours && ((date) => !!date && hideHours(date.getHours()));
+}
+
 export function buildHideMinutes(
   c: TimeConstraints,
 ): ((minute: number) => boolean) | undefined {
