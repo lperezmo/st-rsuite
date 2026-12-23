@@ -1,6 +1,38 @@
 # CHANGELOG
 
 
+## v0.14.0 (2026-12-23)
+
+### Chores
+
+- Bump demo app requirement to v0.13.1
+  ([`6d713a2`](https://github.com/lperezmo/st-rsuite/commit/6d713a2873a54597996c84ed01c194cff748128c))
+
+### Features
+
+- Set a component's value from Python with set_value
+  ([#37](https://github.com/lperezmo/st-rsuite/pull/37),
+  [`39a35a1`](https://github.com/lperezmo/st-rsuite/commit/39a35a1a54ea6cdf9664d20176b0d86588646cf1))
+
+* feat: set a component's value from Python with set_value
+
+`set_value(key, value)` replaces the value of a keyed component, whatever the user selected before.
+  `value=` behaves as before.
+
+* fix: review pass on set_value
+
+- A set value holds in a closed popover and in a form that was not submitted again, and after fast
+  clicks. on_change is not called for it. - The component shows the same value as Python after the
+  session state was cleared. - value= counts again when the component no longer takes the set value,
+  for example after its limits changed.
+
+* fix: second review pass on set_value
+
+- In a form, setting the same value again no longer makes later edits get lost, and what is on
+  screen is what is sent. - on_change is called when the user leaves the set value and comes back to
+  it within one run. - A rerun that arrives while the value is checked no longer drops it.
+
+
 ## v0.13.1 (2026-12-22)
 
 ### Bug Fixes
