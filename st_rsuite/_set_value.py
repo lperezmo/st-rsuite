@@ -91,27 +91,30 @@ def _accept(
     data_keys: tuple[str, ...],
 ) -> None:
     """Turn the value waiting for this component into what its browser half gets."""
-    # Forget it first, so a value that is refused is refused once.
     request = _requests()[key]
-    value = request.pop("value")
-    if "id" not in request:
-        _requests().pop(key)
-    given = _check(func, bound)
-    bound.arguments[param] = value
-    checked = _check(func, bound)
-    for name, new in checked.state.items():
-        if isinstance(new, list) != isinstance(given.state[name], list):
-            raise ValueError(
-                f"set_value() for {key!r} must have the shape of its "
-                f"{param}: one value, or several"
-            )
+    value = request["value"]
+    try:
+        given = _check(func, bound)
+        bound.arguments[param] = value
+        checked = _check(func, bound)
+        for name, new in checked.state.items():
+            if isinstance(new, list) != isinstance(given.state[name], list):
+                raise ValueError(
+                    f"set_value() for {key!r} must have the shape of its "
+                    f"{param}: one value, or several"
+                )
+    except Exception:
+        # Refused, once. A rerun that stops this one is no Exception: the value
+        # then waits for the next run.
+        request.pop("value")
+        if "id" not in request:
+            _requests().pop(key)
+        raise
     state = copy.deepcopy(dict(checked.state))
     current, seen = _browser_state(key)
     # An app may set the same value in every run. The browser confirms each new
     # id with a rerun, so that must not make one while nothing has changed.
-    same = request.get("state") == state and (
-        seen != request["id"] or current == state
-    )
+    same = request.get("state") == state and (seen != request["id"] or current == state)
     _requests()[key] = {
         "id": request["id"] if same else uuid.uuid4().hex,
         "confirmed": same and request["confirmed"],
@@ -173,6 +176,9 @@ def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[...,
             state, seen = _browser_state(key)
             if seen != request["id"] or state == request["state"]:
                 return None
+            # The user went on from the set value, and may come back to it before
+            # the component renders.
+            request["confirmed"] = True
         return callback(*args, **kwargs)
 
     return wrapper

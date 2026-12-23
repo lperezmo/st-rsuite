@@ -64,3 +64,20 @@ def test_the_same_value_on_every_run_does_not_rerun_forever(page: Page):
     _pick(page, "held", "two")
     expect(_tile(page, "held", "three")).to_be_checked()
     expect(page.get_by_test_id("held")).to_have_text("held=three")
+
+
+def test_a_form_sends_what_is_on_screen(page: Page):
+    set_form = page.get_by_role("button", name="set form")
+    submit = page.get_by_role("button", name="submit")
+    set_form.click()
+    expect(_tile(page, "sent", "two")).to_be_checked()
+    _pick(page, "sent", "three")
+    set_form.click()
+    expect(_tile(page, "sent", "two")).to_be_checked()
+    submit.click()
+    page.wait_for_timeout(500)
+    expect(page.get_by_test_id("sent")).to_have_text("sent=two")
+    set_form.click()
+    _pick(page, "sent", "three")
+    submit.click()
+    expect(page.get_by_test_id("sent")).to_have_text("sent=three")

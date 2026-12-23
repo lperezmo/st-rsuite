@@ -30,3 +30,10 @@ if st.checkbox("hold"):
 held = radio_tile(options=OPTIONS, value="one", key="held")
 st.html(f"<pre data-testid='held'>held={held}</pre>")
 st.html(f"<pre data-testid='runs'>{st.session_state.runs}</pre>")
+
+if st.button("set form"):
+    set_value("sent", "two")
+with st.form("form"):
+    sent = radio_tile(options=OPTIONS, value="one", key="sent")
+    st.form_submit_button("submit")
+st.html(f"<pre data-testid='sent'>sent={sent}</pre>")

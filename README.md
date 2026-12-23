@@ -221,8 +221,9 @@ size = select_picker(
   values. The component needs a `key`.
 - Call it before the component or in a callback to apply it in the same run.
   After the component, it applies in the next run.
-- `on_change` is not called. The app reruns once more, when the browser confirms
-  the value.
+- `on_change` is not called. The app reruns when the browser confirms the value.
+- Read the value the component returns. `st.session_state` can still hold the old
+  one until the browser has confirmed.
 - Do not call it on every run with a value that is always new, such as the
   current time: each new value reruns the app.
 - For a `timeline` it raises an error.

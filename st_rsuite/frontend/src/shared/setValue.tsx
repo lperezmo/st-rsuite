@@ -27,14 +27,16 @@ type SetStateValue = (name: never, value: never) => void;
 
 type Shown = { given: string | null; replaced: boolean; done: boolean };
 
-// These outlive a remount, which must not send a value the user has changed.
+// Outlives a remount, so that a changed `value=` still counts after one.
 const shownRequests = new Map<string, Shown>();
-const confirmedIds = new Map<string, true>();
 
-function remember<T>(map: Map<string, T>, key: string, value: T): T {
-  map.set(key, value);
-  if (map.size > 1000) map.delete(map.keys().next().value!);
-  return value;
+function remember(show: string): Shown {
+  const entry = { given: null, replaced: false, done: false };
+  shownRequests.set(show, entry);
+  if (shownRequests.size > 1000) {
+    shownRequests.delete(shownRequests.keys().next().value!);
+  }
+  return entry;
 }
 
 const SetValueShow = createContext<string | null>(null);
@@ -45,13 +47,7 @@ export function useSetValueId(): string | null {
 }
 
 function look(request: SetValueRequest, data: Record<string, unknown>): Shown {
-  const entry =
-    shownRequests.get(request.show) ??
-    remember(shownRequests, request.show, {
-      given: null,
-      replaced: false,
-      done: false,
-    });
+  const entry = shownRequests.get(request.show) ?? remember(request.show);
   if (request.data) {
     const given = JSON.stringify(
       Object.keys(request.data).map((name) => data[name]),
@@ -92,13 +88,18 @@ export function SetValue<
     if (!latest.current.quiet) latest.current.setStateValue(name, value);
   }) as TSet).current;
 
+  const mounted = useRef(false);
+
   // Runs after the effects of the component inside.
   useEffect(() => {
-    if (!request || !entry || entry.done) return;
+    const isNew = !mounted.current;
+    mounted.current = true;
+    if (!request || !entry) return;
+    const wasDone = entry.done;
     entry.done = true;
     latest.current.quiet = false;
-    if (request.confirmed || confirmedIds.has(request.id)) return;
-    remember(confirmedIds, request.id, true);
+    // An unsent form is gone after a remount, and the confirmation with it.
+    if (request.confirmed || (wasDone && !isNew)) return;
     for (const [name, value] of [
       ...Object.entries(request.state),
       ["set_value_id", request.id],

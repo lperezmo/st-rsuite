@@ -9,6 +9,7 @@ import pytest
 import streamlit as st
 from registration_stub import stubbed_registration
 
+from st_rsuite import _set_value
 from st_rsuite._set_value import set_value, with_set_value
 
 ITEMS = [{"label": name, "value": name} for name in "ab"]
@@ -34,7 +35,7 @@ def load(state):
                 key = kwargs.get("key")
                 if key is None:
                     return kwargs["default"]
-                return state.setdefault(key, dict(kwargs["default"]))
+                return state.setdefault(str(key), dict(kwargs["default"]))
 
             return with_set_value(render)
 
@@ -127,7 +128,7 @@ def test_the_same_value_in_every_run_needs_one_confirmation(state, load):
     ids, shows = [], []
     for run in range(5):
         set_value("c", dt.date(2026, 3, 9))
-        assert render(key="c", **{"value": dt.date(2026, 1, 5)}) == dt.date(2026, 3, 9)
+        assert render(key="c", value=dt.date(2026, 1, 5)) == dt.date(2026, 3, 9)
         request = calls[-1]["data"]["setValue"]
         ids.append(request["id"])
         shows.append(request["show"])
@@ -144,7 +145,7 @@ def test_on_change_is_for_the_user_only(state, load):
     render, calls = load("date_picker")
     changes = []
     kwargs = {
-        **{"value": dt.date(2026, 1, 5)},
+        "value": dt.date(2026, 1, 5),
         "key": "c",
         "on_change": lambda: changes.append(1),
     }
@@ -219,3 +220,37 @@ def test_components_without_a_value_say_so(state, load):
 def test_needs_a_key(state, key):
     with pytest.raises(TypeError, match="key"):
         set_value(key, 1)
+
+
+def test_a_change_back_to_the_set_value_is_still_the_user(state, load):
+    render, calls = load("date_picker")
+    changes = []
+    set_value("c", dt.date(2026, 3, 9))
+    render(key="c", on_change=lambda: changes.append(1), value=dt.date(2026, 1, 5))
+    seen = calls[-1]["data"]["setValue"]["id"]
+    for value in ("2026-03-09", "2026-02-02", "2026-03-09"):
+        _browser(state, value, seen)
+        calls[-1]["on_selected_date_change"]()
+    assert changes == [1, 1]
+
+
+def test_a_rerun_during_the_check_does_not_lose_the_value(state, load, monkeypatch):
+    class Rerun(BaseException):
+        pass
+
+    def stop(*_args):
+        raise Rerun
+
+    render, _ = load("date_picker")
+    set_value("c", dt.date(2026, 3, 9))
+    with monkeypatch.context() as patch:
+        patch.setattr(_set_value, "_check", stop)
+        with pytest.raises(Rerun):
+            render(key="c", value=dt.date(2026, 1, 5))
+    assert render(key="c", value=dt.date(2026, 1, 5)) == dt.date(2026, 3, 9)
+
+
+def test_a_number_as_key(state, load):
+    render, _ = load("date_picker")
+    set_value(7, dt.date(2026, 3, 9))
+    assert render(key=7, value=dt.date(2026, 1, 5)) == dt.date(2026, 3, 9)
