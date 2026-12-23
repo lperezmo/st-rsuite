@@ -68,7 +68,7 @@ def test_the_same_value_on_every_run_does_not_rerun_forever(page: Page):
 
 def test_a_form_sends_what_is_on_screen(page: Page):
     set_form = page.get_by_role("button", name="set form")
-    submit = page.get_by_role("button", name="submit")
+    submit = page.get_by_role("button", name="submit", exact=True)
     set_form.click()
     expect(_tile(page, "sent", "two")).to_be_checked()
     _pick(page, "sent", "three")
@@ -81,3 +81,51 @@ def test_a_form_sends_what_is_on_screen(page: Page):
     _pick(page, "sent", "three")
     submit.click()
     expect(page.get_by_test_id("sent")).to_have_text("sent=three")
+
+
+def test_a_value_refused_while_out_of_sight_does_not_come_back(page: Page):
+    popover = page.get_by_role("button", name="open limited")
+    echo = page.get_by_test_id("limited")
+    popover.click()
+    expect(_tile(page, "limited", "one")).to_be_checked()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    if page.locator(".st-key-limited input").count():
+        pytest.skip("this Streamlit keeps a closed popover mounted")
+    # Nothing on screen can confirm it.
+    page.get_by_role("button", name="set limited").click()
+    expect(echo).to_have_text("limited=three changes=0")
+    page.get_by_text("fewer").click()
+    expect(echo).to_have_text("limited=one changes=0")
+    # The component is mounted again, and now it can.
+    popover.click()
+    expect(_tile(page, "limited", "one")).to_be_checked()
+    page.wait_for_timeout(500)
+    page.keyboard.press("Escape")
+    page.get_by_text("fewer").click()
+    page.wait_for_timeout(500)
+    expect(echo).to_have_text("limited=one changes=0")
+    popover.click()
+    expect(_tile(page, "limited", "one")).to_be_checked()
+    _pick(page, "limited", "three")
+    expect(echo).to_have_text("limited=three changes=1")
+
+
+def test_a_form_does_not_send_a_value_that_was_refused(page: Page):
+    echo = page.get_by_test_id("limited-form")
+    page.get_by_role("button", name="set limited").click()
+    expect(echo).to_have_text("sent=three")
+    expect(_tile(page, "limited-sent", "three")).to_be_checked()
+    page.get_by_text("fewer").click()
+    expect(echo).to_have_text("sent=one")
+    expect(_tile(page, "limited-sent", "one")).to_be_checked()
+    page.get_by_role("button", name="submit limited").click()
+    page.wait_for_timeout(500)
+    page.get_by_text("fewer").click()
+    expect(_tile(page, "limited-sent", "three")).to_be_attached()
+    page.wait_for_timeout(500)
+    expect(echo).to_have_text("sent=one")
+    expect(_tile(page, "limited-sent", "one")).to_be_checked()
+    _pick(page, "limited-sent", "two")
+    page.get_by_role("button", name="submit limited").click()
+    expect(echo).to_have_text("sent=two")

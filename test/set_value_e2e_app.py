@@ -3,6 +3,8 @@
 import streamlit as st
 
 from st_rsuite import radio_tile, set_value
+from st_rsuite._set_value import settable
+from st_rsuite.radio_tile import _component as tiles
 
 OPTIONS = [{"label": name, "value": name} for name in ("one", "two", "three")]
 
@@ -37,3 +39,48 @@ with st.form("form"):
     sent = radio_tile(options=OPTIONS, value="one", key="sent")
     st.form_submit_button("submit")
 st.html(f"<pre data-testid='sent'>sent={sent}</pre>")
+
+
+# No st-rsuite component refuses a value because of its other settings, so this
+# one does, on the frontend of radio_tile.
+@settable("value")
+def limited_tile(*, value, options, key, on_change=lambda: None):
+    names = [option["value"] for option in options]
+    if value not in names:
+        raise ValueError("value must be one of the options")
+    result = tiles(
+        key=key,
+        default={"selected_value": value},
+        data={"options": options, "value": value, "inline": False, "disabled": False},
+        on_selected_value_change=on_change,
+    )
+    selected = result["selected_value"]
+    return selected if selected in names else value
+
+
+def count_limited():
+    st.session_state.limited_changes = st.session_state.get("limited_changes", 0) + 1
+
+
+if st.button("set limited"):
+    set_value("limited", "three")
+    set_value("limited-sent", "three")
+fewer = st.checkbox("fewer")
+with st.popover("open limited"):
+    limited = limited_tile(
+        value="one",
+        options=OPTIONS[:2] if fewer else OPTIONS,
+        key="limited",
+        on_change=count_limited,
+    )
+st.html(
+    f"<pre data-testid='limited'>limited={limited} "
+    f"changes={st.session_state.get('limited_changes', 0)}</pre>"
+)
+
+with st.form("limited form"):
+    limited_sent = limited_tile(
+        value="one", options=OPTIONS[:2] if fewer else OPTIONS, key="limited-sent"
+    )
+    st.form_submit_button("submit limited")
+st.html(f"<pre data-testid='limited-form'>sent={limited_sent}</pre>")
