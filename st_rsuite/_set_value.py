@@ -114,7 +114,11 @@ def _accept(
     current, seen = _browser_state(key)
     # An app may set the same value in every run. The browser confirms each new
     # id with a rerun, so that must not make one while nothing has changed.
-    same = request.get("state") == state and (seen != request["id"] or current == state)
+    same = (
+        request.get("state") == state
+        and not request.get("late")
+        and (seen != request["id"] or current == state)
+    )
     _requests()[key] = {
         "id": request["id"] if same else uuid.uuid4().hex,
         "confirmed": same and request["confirmed"],
@@ -122,6 +126,68 @@ def _accept(
         "state": state,
         "data": {name: checked.data[name] for name in data_keys},
         "accepted": value,
+    }
+    st.session_state[key] = {
+        **copy.deepcopy(state),
+        **({_ID: seen} if seen is not None else {}),
+    }
+
+
+def _follows_value(key: str, request: Mapping[str, Any]) -> bool:
+    """Whether ``value=`` took over from a set value and is not confirmed yet.
+
+    Until it is, the component follows changes of ``value=``. It stops at the
+    first confirmation of any of them: each confirmation comes with a rerun, so
+    a ``value=`` that is new in every run could otherwise go on forever.
+    """
+    return (
+        "issued" in request
+        and not request["confirmed"]
+        and _browser_state(key)[1] not in request["issued"]
+    )
+
+
+def _give_way(
+    key: str,
+    func: Callable[..., Any],
+    bound: inspect.BoundArguments,
+    param: str,
+    data_keys: tuple[str, ...],
+) -> None:
+    """Let ``value=`` count again: the component no longer takes the set value.
+
+    For example after its limits changed.
+    """
+    request = _requests()[key]
+    _, seen = _browser_state(key)
+    issued = request.get("issued", {})
+    if (
+        request["confirmed"]
+        or seen in (request["id"], *issued)
+        or key not in st.session_state
+    ):
+        # From the confirmation on it is like a value the user selected.
+        request["data"] = None
+        if not request["confirmed"] and seen != request["id"]:
+            # The confirmations of the last ids are still to come.
+            request["confirmed"] = request["late"] = True
+        return
+    # The browser may still confirm the set value, now or after a remount. A new
+    # id makes that one too late, and has the browser confirm value= instead.
+    given = _check(func, bound)
+    state = copy.deepcopy(dict(given.state))
+    if issued and request["state"] == state:
+        return
+    new_id = uuid.uuid4().hex
+    _requests()[key] = {
+        "id": new_id,
+        "confirmed": False,
+        "show": uuid.uuid4().hex,
+        "state": state,
+        "data": {name: given.data[name] for name in data_keys},
+        "accepted": copy.deepcopy(bound.arguments[param]),
+        # Only the last ones can still be on their way.
+        "issued": dict([*issued.items(), (new_id, state)][-100:]),
     }
     st.session_state[key] = {
         **copy.deepcopy(state),
@@ -150,15 +216,17 @@ def settable(
                 bound = signature.bind(*args, **kwargs)
                 if "value" in request:
                     _accept(str(key), func, bound, param, data_keys)
+                elif _follows_value(str(key), request):
+                    bound.apply_defaults()
+                    _give_way(str(key), func, bound, param, data_keys)
                 elif request["data"] is not None:
                     bound.arguments[param] = request["accepted"]
                     try:
                         _check(func, bound)
                     except (TypeError, ValueError):
-                        # The component no longer takes it, for example after its
-                        # limits changed: value= counts again, as for a value the
-                        # user selected.
-                        request["data"] = None
+                        bound = signature.bind(*args, **kwargs)
+                        bound.apply_defaults()
+                        _give_way(str(key), func, bound, param, data_keys)
             return func(*args, **kwargs)
 
         return wrapper
@@ -179,6 +247,12 @@ def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[...,
             # The user went on from the set value, and may come back to it before
             # the component renders.
             request["confirmed"] = True
+        elif request is not None and request.get("late"):
+            state, seen = _browser_state(key)
+            if state == request.get("issued", {}).get(seen):
+                return None
+            if seen == request["id"]:
+                request["late"] = False
         return callback(*args, **kwargs)
 
     return wrapper

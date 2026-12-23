@@ -10,7 +10,7 @@ import streamlit as st
 from registration_stub import stubbed_registration
 
 from st_rsuite import _set_value
-from st_rsuite._set_value import set_value, with_set_value
+from st_rsuite._set_value import set_value, settable, with_set_value
 
 ITEMS = [{"label": name, "value": name} for name in "ab"]
 
@@ -220,6 +220,207 @@ def test_components_without_a_value_say_so(state, load):
 def test_needs_a_key(state, key):
     with pytest.raises(TypeError, match="key"):
         set_value(key, 1)
+
+
+@pytest.fixture
+def limited(state):
+    """A component with a limit. None of st-rsuite's own refuses a value because
+    of its other settings, but ``settable`` has to handle one that does."""
+    calls: list[dict[str, Any]] = []
+
+    @with_set_value
+    def component(**kwargs: Any):
+        calls.append(kwargs)
+        return state.setdefault(kwargs["key"], dict(kwargs["default"]))
+
+    def valid(value: int, max_value: int) -> bool:
+        return value <= max_value
+
+    @settable("value")
+    def render(*, key: str, value: int, max_value: int = 100, on_change=None):
+        if not valid(value, max_value):
+            raise ValueError("value must not exceed max_value")
+        result = component(
+            key=key,
+            default={"selected_value": value},
+            data={"value": value, "maxValue": max_value},
+            on_selected_value_change=on_change or (lambda: None),
+        )
+        selected = result["selected_value"]
+        return selected if valid(selected, max_value) else value
+
+    return render, calls
+
+
+def _pick(state, value, seen):
+    state["c"] = {"selected_value": value, "set_value_id": seen}
+
+
+def _remount(state, call):
+    """The browser mounts the component and confirms what it was last sent."""
+    request = call["data"]["setValue"]
+    if not request["confirmed"]:
+        state["c"] = {**request["state"], "set_value_id": request["id"]}
+
+
+def test_a_value_refused_before_it_was_confirmed_does_not_come_back(state, limited):
+    render, calls = limited
+    changes = []
+    kwargs = {"key": "c", "value": 10, "on_change": lambda: changes.append(1)}
+    set_value("c", 80)
+    assert render(**kwargs) == 80
+    first = calls[-1]
+    assert render(max_value=50, **kwargs) == 10
+    request = calls[-1]["data"]["setValue"]
+    assert request["state"] == {"selected_value": 10}
+    assert request["data"] == {"value": 10}
+    # The confirmation of the refused value was on its way.
+    _remount(state, first)
+    calls[-1]["on_selected_value_change"]()
+    assert render(max_value=50, **kwargs) == 10
+    assert calls[-1]["data"]["setValue"] == request
+    _remount(state, calls[-1])
+    calls[-1]["on_selected_value_change"]()
+    assert state["c"]["selected_value"] == 10
+    assert render(max_value=50, **kwargs) == 10
+    assert calls[-1]["data"]["setValue"]["confirmed"] is True
+    assert render(**kwargs) == 10
+    assert changes == []
+    _pick(state, 30, request["id"])
+    calls[-1]["on_selected_value_change"]()
+    assert render(**kwargs) == 30
+    assert changes == [1]
+
+
+@pytest.mark.parametrize("picked", [80, 30])
+def test_a_confirmed_value_that_is_refused_is_like_one_the_user_selected(
+    state, limited, picked
+):
+    render, calls = limited
+    set_value("c", 80)
+    render(key="c", value=10)
+    seen = calls[-1]["data"]["setValue"]["id"]
+    # Arrives with the run that also lowers the limit.
+    _pick(state, picked, seen)
+    expected = 30 if picked == 30 else 10
+    assert render(key="c", value=10, max_value=50) == expected
+    request = calls[-1]["data"]["setValue"]
+    assert (request["id"], request["confirmed"], request["data"]) == (seen, True, None)
+    assert state["c"] == {"selected_value": picked, "set_value_id": seen}
+
+
+def test_the_value_it_gave_way_to_can_be_refused_too(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    render(key="c", value=40)
+    assert render(key="c", value=40, max_value=50) == 40
+    assert render(key="c", value=10, max_value=20) == 10
+    assert calls[-1]["data"]["setValue"]["state"] == {"selected_value": 10}
+
+
+def test_value_counts_from_when_it_took_over_until_it_is_confirmed(state, limited):
+    render, calls = limited
+    changes = []
+    kwargs = {"key": "c", "on_change": lambda: changes.append(1)}
+    set_value("c", 80)
+    render(value=10, **kwargs)
+    assert render(value=25, max_value=50, **kwargs) == 25
+    late = calls[-1]
+    assert render(value=25, max_value=50, **kwargs) == 25
+    assert calls[-1]["data"]["setValue"] == late["data"]["setValue"]
+    assert render(value=40, max_value=80, **kwargs) == 40
+    assert render(value=30, max_value=60, **kwargs) == 30
+    _remount(state, late)
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=30, max_value=60, **kwargs) == 30
+    _remount(state, calls[-1])
+    calls[-1]["on_selected_value_change"]()
+    # Confirmed: now value= is only where the component started, as always.
+    assert render(value=20, max_value=60, **kwargs) == 30
+    assert changes == []
+
+
+@pytest.mark.parametrize("limits_move", [False, True])
+def test_value_changing_in_every_run_settles(state, limited, limits_move):
+    render, calls = limited
+    changes = []
+
+    def run(number):
+        # The limit falls below the last value= in every run, or stays.
+        limits = {"max_value": 50 - number if limits_move else 50}
+        return render(
+            key="c",
+            value=50 - number,
+            on_change=lambda: changes.append(1),
+            **limits,
+        )
+
+    set_value("c", 80)
+    render(key="c", value=10)
+    run(0)
+    run(1)
+    # Every confirmation arrives one run late, and brings about the next run.
+    confirmed = []
+    for number in range(2, 12):
+        call = calls[-2]
+        request = call["data"]["setValue"]
+        if not request["confirmed"] and request["id"] not in confirmed:
+            confirmed.append(request["id"])
+            before = state["c"]["selected_value"]
+            _remount(state, call)
+            if state["c"]["selected_value"] != before:
+                calls[-1]["on_selected_value_change"]()
+        run(number)
+    assert len(confirmed) <= 3
+    assert calls[-1]["data"]["setValue"]["confirmed"] is True
+    assert changes == []
+    _pick(state, 5, calls[-1]["data"]["setValue"]["id"])
+    calls[-1]["on_selected_value_change"]()
+    assert run(12) == 5
+    assert changes == [1]
+
+
+def _refused_before_its_confirmation(state, render, calls, changes):
+    """Three values= in a row, the last refused after the first was confirmed."""
+    kwargs = {"key": "c", "on_change": lambda: changes.append(1)}
+    set_value("c", 80)
+    render(value=10, **kwargs)
+    sent = []
+    for value in (30, 25, 20):
+        render(value=value, max_value=50, **kwargs)
+        sent.append(calls[-1])
+    _remount(state, sent[0])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, max_value=15, **kwargs) == 10
+    return sent, kwargs
+
+
+def test_late_confirmations_are_not_the_user(state, limited):
+    render, calls = limited
+    changes = []
+    sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
+    for call in sent[1:]:
+        _remount(state, call)
+        calls[-1]["on_selected_value_change"]()
+        render(value=10, max_value=15, **kwargs)
+    assert changes == []
+    _pick(state, 5, sent[-1]["data"]["setValue"]["id"])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, max_value=15, **kwargs) == 5
+    assert changes == [1]
+
+
+def test_setting_a_refused_value_again_waits_for_the_browser(state, limited):
+    render, calls = limited
+    changes = []
+    sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
+    set_value("c", 20)
+    assert render(value=10, **kwargs) == 20
+    assert calls[-1]["data"]["setValue"]["confirmed"] is False
+    _remount(state, sent[1])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, **kwargs) == 20
+    assert changes == []
 
 
 def test_a_change_back_to_the_set_value_is_still_the_user(state, load):
