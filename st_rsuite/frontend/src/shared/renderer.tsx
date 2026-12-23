@@ -18,6 +18,7 @@ import { StrictMode, FC } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { CustomProvider } from "rsuite";
 import { localeLoaders, resolveLocaleKey, RsuiteLocale } from "./locales";
+import { SetValue } from "./setValue";
 import { applyStreamlitPrimaryPalette, getStreamlitRsuiteTheme } from "./theme";
 
 // Locales already fetched this page; shared across every widget instance.
@@ -74,7 +75,11 @@ export function createRsuiteRenderer<
       reactRoot!.render(
         <StrictMode>
           <CustomProvider theme={theme} locale={locale}>
-            <Component data={data} setStateValue={setStateValue} />
+            <SetValue data={data} setStateValue={setStateValue}>
+              {(shownData, sendStateValue) => (
+                <Component data={shownData} setStateValue={sendStateValue} />
+              )}
+            </SetValue>
           </CustomProvider>
         </StrictMode>,
       );

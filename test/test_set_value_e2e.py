@@ -1,0 +1,83 @@
+"""``set_value`` in a browser: the widget and Python show the value the app set,
+whatever the user picked before, and the user can change it again."""
+
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from e2e_utils import StreamlitRunner
+
+pytestmark = pytest.mark.browser
+
+FIXTURE_APP = Path(__file__).parent / "set_value_e2e_app.py"
+
+
+@pytest.fixture(autouse=True, scope="module")
+def streamlit_app():
+    with StreamlitRunner(FIXTURE_APP) as runner:
+        yield runner
+
+
+@pytest.fixture(autouse=True)
+def go_to_app(page: Page, streamlit_app: StreamlitRunner):
+    page.goto(streamlit_app.server_url)
+    expect(page.get_by_test_id("echo")).to_be_attached(timeout=60000)
+    expect(_tile(page, "tile", "one")).to_be_checked()
+
+
+def _tile(page: Page, key: str, name: str):
+    return page.locator(f".st-key-{key}").get_by_role("radio", name=name)
+
+
+def _pick(page: Page, key: str, name: str):
+    page.locator(f".st-key-{key}").get_by_text(name, exact=True).click()
+
+
+def _is(page: Page, name: str, changes: int):
+    expect(page.get_by_test_id("echo")).to_have_text(f"value={name} changes={changes}")
+    expect(_tile(page, "tile", name)).to_be_checked()
+
+
+def test_the_app_and_the_user_take_turns(page: Page):
+    page.get_by_role("button", name="set two").click()
+    _is(page, "two", 0)
+    _pick(page, "tile", "three")
+    _is(page, "three", 1)
+    page.get_by_role("button", name="set two").click()
+    _is(page, "two", 1)
+    # value= never changed, so this only works if it is told apart from it.
+    page.get_by_role("button", name="reset").click()
+    _is(page, "one", 1)
+    page.get_by_role("button", name="rerun").click()
+    page.wait_for_timeout(500)
+    _is(page, "one", 1)
+
+
+def test_the_same_value_on_every_run_does_not_rerun_forever(page: Page):
+    page.get_by_text("hold").click()
+    expect(page.get_by_test_id("held")).to_have_text("held=three")
+    page.wait_for_timeout(1000)
+    runs = page.get_by_test_id("runs").inner_text()
+    page.wait_for_timeout(1500)
+    assert page.get_by_test_id("runs").inner_text() == runs
+    _pick(page, "held", "two")
+    expect(_tile(page, "held", "three")).to_be_checked()
+    expect(page.get_by_test_id("held")).to_have_text("held=three")
+
+
+def test_a_form_sends_what_is_on_screen(page: Page):
+    set_form = page.get_by_role("button", name="set form")
+    submit = page.get_by_role("button", name="submit")
+    set_form.click()
+    expect(_tile(page, "sent", "two")).to_be_checked()
+    _pick(page, "sent", "three")
+    set_form.click()
+    expect(_tile(page, "sent", "two")).to_be_checked()
+    submit.click()
+    page.wait_for_timeout(500)
+    expect(page.get_by_test_id("sent")).to_have_text("sent=two")
+    set_form.click()
+    _pick(page, "sent", "three")
+    submit.click()
+    expect(page.get_by_test_id("sent")).to_have_text("sent=three")

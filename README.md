@@ -195,6 +195,39 @@ timeline(
 code = pin_input(length=6, mask=False, otp=True, key="my_pin")
 ```
 
+## Setting a value from Python
+
+`value=` is where a component starts. After that a component with a `key` keeps
+its own value, and what happens when `value=` changes later differs between
+components. To replace the value for sure, whatever the user selected before,
+call `set_value`:
+
+```python
+import streamlit as st
+from st_rsuite import select_picker, set_value
+
+if st.button("Reset"):
+    set_value("size", "m")
+
+size = select_picker(
+    items=[{"label": "Small", "value": "s"}, {"label": "Medium", "value": "m"}],
+    value="m",
+    key="size",
+)
+```
+
+- It works for every component that takes `value=` (and for `carousel`,
+  where it sets `active_index`) and takes the same
+  values. The component needs a `key`.
+- Call it before the component or in a callback to apply it in the same run.
+  After the component, it applies in the next run.
+- `on_change` is not called. The app reruns when the browser confirms the value.
+- Read the value the component returns. `st.session_state` can still hold the old
+  one until the browser has confirmed.
+- Do not call it on every run with a value that is always new, such as the
+  current time: each new value reruns the app.
+- For a `timeline` it raises an error.
+
 ## API
 
 ### Pickers

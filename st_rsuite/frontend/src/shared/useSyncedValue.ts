@@ -23,8 +23,12 @@
  * means that when the app does feed the widget's output back into `value=`
  * (the controlled pattern), the echo carries the value the user just produced,
  * so adopting it is a no-op and never fights an in-progress edit.
+ *
+ * `set_value()` in Python is the exception: its value is adopted even when it
+ * equals the last incoming one, since the user may have changed it meanwhile.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSetValueId } from "./setValue";
 
 export function useSyncedValue<T>(
   incomingKey: string,
@@ -37,13 +41,19 @@ export function useSyncedValue<T>(
 
   const [value, setValue] = useState<T>(() => parseRef.current());
   const lastIncomingKey = useRef<string>(incomingKey);
+  const setValueId = useSetValueId();
+  const lastSetValueId = useRef(setValueId);
 
   useEffect(() => {
-    if (incomingKey !== lastIncomingKey.current) {
+    if (
+      incomingKey !== lastIncomingKey.current ||
+      setValueId !== lastSetValueId.current
+    ) {
       lastIncomingKey.current = incomingKey;
+      lastSetValueId.current = setValueId;
       setValue(parseRef.current());
     }
-  }, [incomingKey]);
+  }, [incomingKey, setValueId]);
 
   const setLocal = useCallback((next: T) => {
     setValue(next);

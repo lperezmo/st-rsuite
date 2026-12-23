@@ -1,0 +1,228 @@
+"""Let an app set the value of a keyed component at any time.
+
+``value=`` is where a component starts. Once a keyed component has been
+rendered, Streamlit keeps its state, and a changed ``value=`` no longer reaches
+what the component returns. ``set_value`` is the explicit way to replace it.
+"""
+
+from __future__ import annotations
+
+import copy
+import functools
+import inspect
+import uuid
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from typing import Any, ParamSpec, TypeVar
+
+import streamlit as st
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+# Streamlit leaves keys with this prefix out when an app loops over
+# st.session_state, and drops them with the session.
+_REQUESTS_KEY = "$$STREAMLIT_INTERNAL_KEY_ST_RSUITE_SET_VALUE"
+
+# The browser adds this to the component's state once it shows a set value. A
+# state without the last id is from before that value, and does not count.
+_ID = "set_value_id"
+
+_checking: ContextVar[bool] = ContextVar("st_rsuite_checking_set_value", default=False)
+
+
+class _Checked(BaseException):
+    """Carries what a component would have sent, instead of rendering it."""
+
+    def __init__(self, state: Mapping[str, Any], data: Mapping[str, Any]) -> None:
+        self.state = state
+        self.data = data
+
+
+def set_value(key: str | int, value: Any) -> None:
+    """Set the value of the component with this ``key``.
+
+    The component shows and returns ``value`` from its next render on, whatever
+    the user selected before, until the user changes it again. Call it before
+    the component in the script or in a callback to have it apply in the same
+    run; after the component it applies in the next one.
+
+    ``value`` takes what the component's ``value`` parameter takes and is
+    checked by the component when it renders. ``on_change`` is not called.
+    """
+    if isinstance(key, bool) or not isinstance(key, (str, int)):
+        raise TypeError("key must be the component's key")
+    # A new dict, since changes inside a stored one can go unnoticed.
+    requests = dict(_requests())
+    requests[str(key)] = {
+        **requests.get(str(key), {}),
+        "value": copy.deepcopy(value),
+    }
+    st.session_state[_REQUESTS_KEY] = requests
+
+
+def _requests() -> dict[str, dict[str, Any]]:
+    return st.session_state.get(_REQUESTS_KEY, {})
+
+
+def _browser_state(key: str) -> tuple[dict[str, Any], str | None]:
+    """The component's state, and the id of the set value it comes after."""
+    state = dict(st.session_state.get(key) or {})
+    return state, state.pop(_ID, None)
+
+
+def _check(func: Callable[..., Any], bound: inspect.BoundArguments) -> _Checked:
+    """Run a component function up to where it would render."""
+    token = _checking.set(True)
+    try:
+        func(*bound.args, **bound.kwargs)
+    except _Checked as checked:
+        return checked
+    finally:
+        _checking.reset(token)
+    raise RuntimeError("the component did not render")
+
+
+def _accept(
+    key: str,
+    func: Callable[..., Any],
+    bound: inspect.BoundArguments,
+    param: str,
+    data_keys: tuple[str, ...],
+) -> None:
+    """Turn the value waiting for this component into what its browser half gets."""
+    request = _requests()[key]
+    value = request["value"]
+    try:
+        given = _check(func, bound)
+        bound.arguments[param] = value
+        checked = _check(func, bound)
+        for name, new in checked.state.items():
+            if isinstance(new, list) != isinstance(given.state[name], list):
+                raise ValueError(
+                    f"set_value() for {key!r} must have the shape of its "
+                    f"{param}: one value, or several"
+                )
+    except Exception:
+        # Refused, once. A rerun that stops this one is no Exception: the value
+        # then waits for the next run.
+        request.pop("value")
+        if "id" not in request:
+            _requests().pop(key)
+        raise
+    state = copy.deepcopy(dict(checked.state))
+    current, seen = _browser_state(key)
+    # An app may set the same value in every run. The browser confirms each new
+    # id with a rerun, so that must not make one while nothing has changed.
+    same = request.get("state") == state and (seen != request["id"] or current == state)
+    _requests()[key] = {
+        "id": request["id"] if same else uuid.uuid4().hex,
+        "confirmed": same and request["confirmed"],
+        "show": uuid.uuid4().hex,
+        "state": state,
+        "data": {name: checked.data[name] for name in data_keys},
+        "accepted": value,
+    }
+    st.session_state[key] = {
+        **copy.deepcopy(state),
+        **({_ID: seen} if seen is not None else {}),
+    }
+
+
+def settable(
+    *data_keys: str, param: str = "value"
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Let ``set_value`` replace ``param`` of a component function.
+
+    ``data_keys`` are the entries of the frontend data made from ``param``.
+    """
+
+    def decorate(func: Callable[P, R]) -> Callable[P, R]:
+        signature = inspect.signature(func)
+
+        @functools.wraps(func)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            key = kwargs.get("key")
+            if key is None and args:
+                key = signature.bind_partial(*args).arguments.get("key")
+            request = None if key is None else _requests().get(str(key))
+            if request is not None:
+                bound = signature.bind(*args, **kwargs)
+                if "value" in request:
+                    _accept(str(key), func, bound, param, data_keys)
+                elif request["data"] is not None:
+                    bound.arguments[param] = request["accepted"]
+                    try:
+                        _check(func, bound)
+                    except (TypeError, ValueError):
+                        # The component no longer takes it, for example after its
+                        # limits changed: value= counts again, as for a value the
+                        # user selected.
+                        request["data"] = None
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
+def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[..., Any]:
+    """Call ``callback`` only for changes the user made."""
+
+    @functools.wraps(callback)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        request = _requests().get(key)
+        if request is not None and not request.get("confirmed", True):
+            state, seen = _browser_state(key)
+            if seen != request["id"] or state == request["state"]:
+                return None
+            # The user went on from the set value, and may come back to it before
+            # the component renders.
+            request["confirmed"] = True
+        return callback(*args, **kwargs)
+
+    return wrapper
+
+
+def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
+    """Pass the last ``set_value`` of a component on to its frontend."""
+
+    def wrapper(**kwargs: Any) -> Any:
+        if _checking.get():
+            raise _Checked(kwargs["default"], kwargs["data"])
+        if kwargs.get("key") is None:
+            return render(**kwargs)
+        key = str(kwargs["key"])
+        for name, value in kwargs.items():
+            if name.startswith("on_") and callable(value):
+                kwargs[name] = _without_set_values(key, value)
+        request = _requests().get(key)
+        if request is None:
+            return render(**kwargs)
+        if "value" in request:
+            _requests().pop(key)
+            raise ValueError(
+                f"set_value() does not support the component with key {key!r}"
+            )
+        if key not in st.session_state:
+            # Streamlit dropped the state, so the component starts over.
+            _requests().pop(key)
+            return render(**kwargs)
+        if not request["confirmed"]:
+            state, seen = _browser_state(key)
+            if seen == request["id"]:
+                request["confirmed"] = True
+            elif state != request["state"]:
+                # The browser has not shown it yet: it may not have had the time,
+                # or the component is in a closed popover or an unsent form.
+                st.session_state[key] = copy.deepcopy(request["state"])
+        kwargs["data"] = {
+            **kwargs["data"],
+            "setValue": {
+                name: request[name]
+                for name in ("id", "confirmed", "show", "state", "data")
+            },
+        }
+        return render(**kwargs)
+
+    return wrapper

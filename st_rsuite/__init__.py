@@ -23,6 +23,7 @@ _COMPONENT_IMPORTS = {
     "carousel": "st_rsuite.carousel",
     "timeline": "st_rsuite.timeline",
     "pin_input": "st_rsuite.pin_input",
+    "set_value": "st_rsuite._set_value",
 }
 
 
@@ -54,6 +55,7 @@ __all__ = [
     "pin_input",
     "radio_tile",
     "select_picker",
+    "set_value",
     "tag_picker",
     "time_picker",
     "time_range_picker",

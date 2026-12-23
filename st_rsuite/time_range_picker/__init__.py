@@ -7,10 +7,12 @@ from datetime import time
 
 from st_rsuite._callbacks import single_fire
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("time_range_picker")
 
 
+@settable("startValue", "endValue")
 def time_range_picker(
     label: str = "",
     value: tuple[time | str | None, time | str | None] | None = None,

@@ -24,6 +24,8 @@ from typing import Any
 
 import streamlit as st
 
+from st_rsuite._set_value import with_set_value
+
 # Whether the registration function accepts isolate_styles (Streamlit >= 1.53).
 # Resolved once at import time.
 _REGISTRATION_TAKES_ISOLATE_STYLES = (
@@ -55,8 +57,10 @@ def component(name: str, **registration_kwargs: Any) -> Callable[..., Any]:
     registration_kwargs.pop("isolate_styles", None)
 
     if _REGISTRATION_TAKES_ISOLATE_STYLES:
-        return st.components.v2.component(
-            name, isolate_styles=False, **registration_kwargs
+        return with_set_value(
+            st.components.v2.component(
+                name, isolate_styles=False, **registration_kwargs
+            )
         )
 
     # Streamlit 1.51 / 1.52: isolate_styles belongs on the call site.
@@ -66,4 +70,4 @@ def component(name: str, **registration_kwargs: Any) -> Callable[..., Any]:
         call_kwargs.setdefault("isolate_styles", False)
         return renderer(**call_kwargs)
 
-    return render
+    return with_set_value(render)
