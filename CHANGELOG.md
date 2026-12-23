@@ -1,6 +1,24 @@
 # CHANGELOG
 
 
+## v0.14.1 (2026-12-23)
+
+### Bug Fixes
+
+- A refused set_value no longer comes back from the browser
+  ([#38](https://github.com/lperezmo/st-rsuite/pull/38),
+  [`1ca4e21`](https://github.com/lperezmo/st-rsuite/commit/1ca4e2105809693f3baabfaa85e0f2e5270d0b6f))
+
+* fix: a refused set_value no longer comes back from the browser
+
+* fix: late confirmations do not call on_change or stand in for a new set_value
+
+### Chores
+
+- Bump demo app requirement to v0.14.0
+  ([`886676e`](https://github.com/lperezmo/st-rsuite/commit/886676e09dbb48150c4255af3bd64ede30abe551))
+
+
 ## v0.14.0 (2026-12-23)
 
 ### Chores
