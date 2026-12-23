@@ -99,16 +99,78 @@ def test_replaces_what_the_user_selected(
     }
 
 
-def test_each_call_is_a_new_request_and_a_rerun_is_not(state, load):
+def _browser(state, value, seen=None):
+    """What the browser sends with a rerun: its value, and the last set it showed."""
+    state["c"] = {"selected_date": value, **({"set_value_id": seen} if seen else {})}
+
+
+def test_holds_until_the_browser_shows_it_then_the_user_decides(state, load):
     render, calls = load("date_picker")
-    render(key="c", value=dt.date(2026, 1, 5))
-    ids = []
-    for _ in range(2):
+    kwargs = {"value": dt.date(2026, 1, 5)}
+    render(key="c", **kwargs)
+    set_value("c", dt.date(2026, 3, 9))
+    for _ in range(3):
+        # Still the user's old value: a closed popover, or a click made too soon.
+        _browser(state, "2026-02-02")
+        assert render(key="c", **kwargs) == dt.date(2026, 3, 9)
+        assert calls[-1]["data"]["setValue"]["confirmed"] is False
+    seen = calls[-1]["data"]["setValue"]["id"]
+    _browser(state, "2026-03-09", seen)
+    assert render(key="c", **kwargs) == dt.date(2026, 3, 9)
+    assert calls[-1]["data"]["setValue"]["confirmed"] is True
+    _browser(state, "2026-02-02", seen)
+    assert render(key="c", **kwargs) == dt.date(2026, 2, 2)
+
+
+def test_the_same_value_in_every_run_needs_one_confirmation(state, load):
+    render, calls = load("date_picker")
+    ids, shows = [], []
+    for run in range(5):
         set_value("c", dt.date(2026, 3, 9))
-        for _ in range(2):
-            render(key="c", value=dt.date(2026, 1, 5))
-            ids.append(calls[-1]["data"]["setValue"]["id"])
-    assert ids[0] == ids[1] != ids[2] == ids[3]
+        assert render(key="c", **{"value": dt.date(2026, 1, 5)}) == dt.date(2026, 3, 9)
+        request = calls[-1]["data"]["setValue"]
+        ids.append(request["id"])
+        shows.append(request["show"])
+        if run == 3:
+            _browser(state, "2026-02-02", request["id"])  # the user picks another one
+        else:
+            _browser(state, "2026-03-09", request["id"])
+    assert len(set(ids[:4])) == 1
+    assert ids[4] != ids[3]
+    assert len(set(shows)) == 5
+
+
+def test_on_change_is_for_the_user_only(state, load):
+    render, calls = load("date_picker")
+    changes = []
+    kwargs = {
+        **{"value": dt.date(2026, 1, 5)},
+        "key": "c",
+        "on_change": lambda: changes.append(1),
+    }
+    render(**kwargs)
+
+    def report():
+        next(
+            call
+            for name, call in calls[-1].items()
+            if name == "on_selected_date_change"
+        )()
+
+    report()
+    assert changes == [1]
+    set_value("c", dt.date(2026, 3, 9))
+    render(**kwargs)
+    seen = calls[-1]["data"]["setValue"]["id"]
+    _browser(state, "2026-02-02")
+    report()  # sent before the browser had the new value
+    _browser(state, "2026-03-09", seen)
+    report()  # the confirmation
+    assert changes == [1]
+    render(**kwargs)
+    _browser(state, "2026-02-02", seen)
+    report()
+    assert changes == [1, 1]
 
 
 def test_other_components_are_left_alone(state, load):

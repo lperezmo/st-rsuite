@@ -24,6 +24,10 @@ R = TypeVar("R")
 # st.session_state, and drops them with the session.
 _REQUESTS_KEY = "$$STREAMLIT_INTERNAL_KEY_ST_RSUITE_SET_VALUE"
 
+# The browser adds this to the component's state once it shows a set value. A
+# state without the last id is from before that value, and does not count.
+_ID = "set_value_id"
+
 _checking: ContextVar[bool] = ContextVar("st_rsuite_checking_set_value", default=False)
 
 
@@ -49,13 +53,22 @@ def set_value(key: str | int, value: Any) -> None:
     if isinstance(key, bool) or not isinstance(key, (str, int)):
         raise TypeError("key must be the component's key")
     # A new dict, since changes inside a stored one can go unnoticed.
-    requests = dict(st.session_state.get(_REQUESTS_KEY, {}))
-    requests[str(key)] = {"value": copy.deepcopy(value)}
+    requests = dict(_requests())
+    requests[str(key)] = {
+        **requests.get(str(key), {}),
+        "value": copy.deepcopy(value),
+    }
     st.session_state[_REQUESTS_KEY] = requests
 
 
 def _requests() -> dict[str, dict[str, Any]]:
     return st.session_state.get(_REQUESTS_KEY, {})
+
+
+def _browser_state(key: str) -> tuple[dict[str, Any], str | None]:
+    """The component's state, and the id of the set value it comes after."""
+    state = dict(st.session_state.get(key) or {})
+    return state, state.pop(_ID, None)
 
 
 def _check(func: Callable[..., Any], bound: inspect.BoundArguments) -> _Checked:
@@ -68,6 +81,49 @@ def _check(func: Callable[..., Any], bound: inspect.BoundArguments) -> _Checked:
     finally:
         _checking.reset(token)
     raise RuntimeError("the component did not render")
+
+
+def _accept(
+    key: str,
+    func: Callable[..., Any],
+    bound: inspect.BoundArguments,
+    param: str,
+    data_keys: tuple[str, ...],
+) -> None:
+    """Turn the value waiting for this component into what its browser half gets."""
+    # Forget it first, so a value that is refused is refused once.
+    request = _requests()[key]
+    value = request.pop("value")
+    if "id" not in request:
+        _requests().pop(key)
+    given = _check(func, bound)
+    bound.arguments[param] = value
+    checked = _check(func, bound)
+    for name, new in checked.state.items():
+        if isinstance(new, list) != isinstance(given.state[name], list):
+            raise ValueError(
+                f"set_value() for {key!r} must have the shape of its "
+                f"{param}: one value, or several"
+            )
+    state = copy.deepcopy(dict(checked.state))
+    current, seen = _browser_state(key)
+    # An app may set the same value in every run. The browser confirms each new
+    # id with a rerun, so that must not make one while nothing has changed.
+    same = request.get("state") == state and (
+        seen != request["id"] or current == state
+    )
+    _requests()[key] = {
+        "id": request["id"] if same else uuid.uuid4().hex,
+        "confirmed": same and request["confirmed"],
+        "show": uuid.uuid4().hex,
+        "state": state,
+        "data": {name: checked.data[name] for name in data_keys},
+        "accepted": value,
+    }
+    st.session_state[key] = {
+        **copy.deepcopy(state),
+        **({_ID: seen} if seen is not None else {}),
+    }
 
 
 def settable(
@@ -87,30 +143,39 @@ def settable(
             if key is None and args:
                 key = signature.bind_partial(*args).arguments.get("key")
             request = None if key is None else _requests().get(str(key))
-            if request is not None and "value" in request:
-                # Forget it first, so a value that is refused is refused once.
-                _requests().pop(str(key))
+            if request is not None:
                 bound = signature.bind(*args, **kwargs)
-                given = _check(func, bound)
-                bound.arguments[param] = request["value"]
-                checked = _check(func, bound)
-                for name, value in checked.state.items():
-                    if isinstance(value, list) != isinstance(given.state[name], list):
-                        raise ValueError(
-                            f"set_value() for {key!r} must have the shape of its "
-                            f"{param}: one value, or several"
-                        )
-                st.session_state[str(key)] = copy.deepcopy(dict(checked.state))
-                _requests()[str(key)] = {
-                    "id": uuid.uuid4().hex,
-                    "state": checked.state,
-                    "data": {name: checked.data[name] for name in data_keys},
-                }
+                if "value" in request:
+                    _accept(str(key), func, bound, param, data_keys)
+                elif request["data"] is not None:
+                    bound.arguments[param] = request["accepted"]
+                    try:
+                        _check(func, bound)
+                    except (TypeError, ValueError):
+                        # The component no longer takes it, for example after its
+                        # limits changed: value= counts again, as for a value the
+                        # user selected.
+                        request["data"] = None
             return func(*args, **kwargs)
 
         return wrapper
 
     return decorate
+
+
+def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[..., Any]:
+    """Call ``callback`` only for changes the user made."""
+
+    @functools.wraps(callback)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        request = _requests().get(key)
+        if request is not None and not request.get("confirmed", True):
+            state, seen = _browser_state(key)
+            if seen != request["id"] or state == request["state"]:
+                return None
+        return callback(*args, **kwargs)
+
+    return wrapper
 
 
 def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
@@ -119,19 +184,39 @@ def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
     def wrapper(**kwargs: Any) -> Any:
         if _checking.get():
             raise _Checked(kwargs["default"], kwargs["data"])
-        key = kwargs.get("key")
-        request = None if key is None else _requests().get(str(key))
-        if request is not None:
-            if "value" in request:
-                _requests().pop(str(key))
-                raise ValueError(
-                    f"set_value() does not support the component with key {key!r}"
-                )
-            if str(key) in st.session_state:
-                kwargs["data"] = {**kwargs["data"], "setValue": request}
-            else:
-                # Streamlit dropped the state, so the component starts over.
-                _requests().pop(str(key))
+        if kwargs.get("key") is None:
+            return render(**kwargs)
+        key = str(kwargs["key"])
+        for name, value in kwargs.items():
+            if name.startswith("on_") and callable(value):
+                kwargs[name] = _without_set_values(key, value)
+        request = _requests().get(key)
+        if request is None:
+            return render(**kwargs)
+        if "value" in request:
+            _requests().pop(key)
+            raise ValueError(
+                f"set_value() does not support the component with key {key!r}"
+            )
+        if key not in st.session_state:
+            # Streamlit dropped the state, so the component starts over.
+            _requests().pop(key)
+            return render(**kwargs)
+        if not request["confirmed"]:
+            state, seen = _browser_state(key)
+            if seen == request["id"]:
+                request["confirmed"] = True
+            elif state != request["state"]:
+                # The browser has not shown it yet: it may not have had the time,
+                # or the component is in a closed popover or an unsent form.
+                st.session_state[key] = copy.deepcopy(request["state"])
+        kwargs["data"] = {
+            **kwargs["data"],
+            "setValue": {
+                name: request[name]
+                for name in ("id", "confirmed", "show", "state", "data")
+            },
+        }
         return render(**kwargs)
 
     return wrapper
