@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("check_picker")
 
 
+@settable("value")
 def check_picker(
     items: list[dict],
     value: list[str] | None = None,

@@ -6,10 +6,12 @@ from collections.abc import Callable
 from datetime import time
 
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("time_picker")
 
 
+@settable("value")
 def time_picker(
     label: str = "",
     value: time | str | None = None,

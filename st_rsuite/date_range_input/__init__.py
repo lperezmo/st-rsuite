@@ -8,10 +8,12 @@ from datetime import date
 from st_rsuite._callbacks import single_fire
 from st_rsuite._component import bind_kind
 from st_rsuite._dates import serialize_date as _serialize
+from st_rsuite._set_value import settable
 
 _component = bind_kind("date_range_input")
 
 
+@settable("startValue", "endValue")
 def date_range_input(
     label: str = "",
     value: tuple[date | str | None, date | str | None] | None = None,

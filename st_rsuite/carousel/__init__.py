@@ -9,6 +9,7 @@ from collections.abc import Callable
 from os import PathLike
 
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("carousel")
 
@@ -52,6 +53,7 @@ def _resolve_src(
     return f"data:{mime};base64,{b64}", len(payload)
 
 
+@settable("activeIndex", param="active_index")
 def carousel(
     items: list[dict],
     autoplay: bool = True,

@@ -7,10 +7,12 @@ from datetime import date
 
 from st_rsuite._component import bind_kind
 from st_rsuite._dates import serialize_date as _serialize
+from st_rsuite._set_value import settable
 
 _component = bind_kind("date_input")
 
 
+@settable("value")
 def date_input(
     label: str = "",
     value: date | str | None = None,

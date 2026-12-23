@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("multi_cascade_tree")
 
 
+@settable("value")
 def multi_cascade_tree(
     data: list[dict],
     value: list[str] | None = None,

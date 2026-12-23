@@ -13,10 +13,12 @@ from st_rsuite._dates import (
     serialize_datetime,
 )
 from st_rsuite._dates import serialize_date as _serialize
+from st_rsuite._set_value import settable
 
 _component = bind_kind("date_picker")
 
 
+@settable("value")
 def date_picker(
     label: str = "",
     value: date | datetime | str | None = None,

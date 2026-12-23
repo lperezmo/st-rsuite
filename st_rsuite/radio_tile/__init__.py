@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from st_rsuite._component import bind_kind
+from st_rsuite._set_value import settable
 
 _component = bind_kind("radio_tile")
 
 
+@settable("value")
 def radio_tile(
     options: list[dict],
     value: str | None = None,
