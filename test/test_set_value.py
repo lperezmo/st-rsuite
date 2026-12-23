@@ -380,6 +380,49 @@ def test_value_changing_in_every_run_settles(state, limited, limits_move):
     assert changes == [1]
 
 
+def _refused_before_its_confirmation(state, render, calls, changes):
+    """Three values= in a row, the last refused after the first was confirmed."""
+    kwargs = {"key": "c", "on_change": lambda: changes.append(1)}
+    set_value("c", 80)
+    render(value=10, **kwargs)
+    sent = []
+    for value in (30, 25, 20):
+        render(value=value, max_value=50, **kwargs)
+        sent.append(calls[-1])
+    _remount(state, sent[0])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, max_value=15, **kwargs) == 10
+    return sent, kwargs
+
+
+def test_late_confirmations_are_not_the_user(state, limited):
+    render, calls = limited
+    changes = []
+    sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
+    for call in sent[1:]:
+        _remount(state, call)
+        calls[-1]["on_selected_value_change"]()
+        render(value=10, max_value=15, **kwargs)
+    assert changes == []
+    _pick(state, 5, sent[-1]["data"]["setValue"]["id"])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, max_value=15, **kwargs) == 5
+    assert changes == [1]
+
+
+def test_setting_a_refused_value_again_waits_for_the_browser(state, limited):
+    render, calls = limited
+    changes = []
+    sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
+    set_value("c", 20)
+    assert render(value=10, **kwargs) == 20
+    assert calls[-1]["data"]["setValue"]["confirmed"] is False
+    _remount(state, sent[1])
+    calls[-1]["on_selected_value_change"]()
+    assert render(value=10, **kwargs) == 20
+    assert changes == []
+
+
 def test_a_change_back_to_the_set_value_is_still_the_user(state, load):
     render, calls = load("date_picker")
     changes = []

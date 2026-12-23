@@ -114,7 +114,11 @@ def _accept(
     current, seen = _browser_state(key)
     # An app may set the same value in every run. The browser confirms each new
     # id with a rerun, so that must not make one while nothing has changed.
-    same = request.get("state") == state and (seen != request["id"] or current == state)
+    same = (
+        request.get("state") == state
+        and not request.get("late")
+        and (seen != request["id"] or current == state)
+    )
     _requests()[key] = {
         "id": request["id"] if same else uuid.uuid4().hex,
         "confirmed": same and request["confirmed"],
@@ -156,7 +160,7 @@ def _give_way(
     """
     request = _requests()[key]
     _, seen = _browser_state(key)
-    issued = request.get("issued", [])
+    issued = request.get("issued", {})
     if (
         request["confirmed"]
         or seen in (request["id"], *issued)
@@ -165,7 +169,7 @@ def _give_way(
         # From the confirmation on it is like a value the user selected.
         request["data"] = None
         if not request["confirmed"] and seen != request["id"]:
-            # The confirmation of the last id is still to come.
+            # The confirmations of the last ids are still to come.
             request["confirmed"] = request["late"] = True
         return
     # The browser may still confirm the set value, now or after a remount. A new
@@ -183,7 +187,7 @@ def _give_way(
         "data": {name: given.data[name] for name in data_keys},
         "accepted": copy.deepcopy(bound.arguments[param]),
         # Only the last ones can still be on their way.
-        "issued": [*issued, new_id][-100:],
+        "issued": dict([*issued.items(), (new_id, state)][-100:]),
     }
     st.session_state[key] = {
         **copy.deepcopy(state),
@@ -245,10 +249,10 @@ def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[...,
             request["confirmed"] = True
         elif request is not None and request.get("late"):
             state, seen = _browser_state(key)
+            if state == request.get("issued", {}).get(seen):
+                return None
             if seen == request["id"]:
                 request["late"] = False
-                if state == request["state"]:
-                    return None
         return callback(*args, **kwargs)
 
     return wrapper
