@@ -265,6 +265,19 @@ def test_a_cleared_session_state(page: Page, streamlit_app: StreamlitRunner):
     expect(page.get_by_test_id("echo")).to_have_text("value=two changes=1")
     _open_popover(page)
     _shows(page, ([False, True, False], "value=two changes=1"))
+    _close_popover(page)
+    _button(page, "set three").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=three changes=1")
+    _open_popover(page)
+    expect(_inputs(page).nth(2)).to_be_checked()
+    page.wait_for_timeout(500)
+    _close_popover(page)
+    _button(page, "clear").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=one changes=0")
+    _button(page, "rerun").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=three changes=1")
+    _open_popover(page)
+    _shows(page, ([False, False, True], "value=three changes=1"))
 
 
 def test_an_unsent_pick_after_set_value(page: Page, streamlit_app: StreamlitRunner):

@@ -351,8 +351,11 @@ def _sent_request(key: str) -> dict[str, Any] | None:
         # Streamlit dropped the state, so the component starts over.
         _requests().pop(key)
         return None
+    state, seen = _browser_state(key)
+    if seen == request["id"]:
+        # No callback runs when the browser confirms what Python already has.
+        _current.sent_back(key, state)
     if not request["confirmed"]:
-        state, seen = _browser_state(key)
         if seen == request["id"]:
             request["confirmed"] = True
         elif state != request["state"]:

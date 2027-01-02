@@ -180,6 +180,51 @@ def test_a_set_value_the_browser_did_not_confirm_keeps_its_id(state, load):
     assert render(ITEMS, value="a", key="c") == "b"
 
 
+def _confirm(state, call):
+    request = call["data"]["setValue"]
+    state[call["key"]] = {**request["state"], "set_value_id": request["id"]}
+
+
+def test_a_confirmed_set_value_sent_again_is_not_a_new_pick(state, load):
+    render, calls = load("select_picker")
+    set_value("c", "b")
+    render(ITEMS, value="a", key="c")
+    # Python has it already, so Streamlit runs no callback.
+    _confirm(state, calls[-1])
+    render(ITEMS, value="a", key="c")
+    state.clear()
+    assert render(ITEMS, value="a", key="c") == "a"
+    _pick(state, calls[-1], "b")
+    assert render(ITEMS, value="a", key="c") == "b"
+    assert calls[-1]["data"]["current"]["state"] == {"selected_value": "b"}
+
+
+def test_a_second_set_value_in_an_unsent_form_keeps_its_id(state, load):
+    render, calls = load("select_picker")
+    set_value("c", "b")
+    render(ITEMS, value="a", key="c")
+    _confirm(state, calls[-1])
+    had = state["c"]
+    render(ITEMS, value="a", key="c")
+    set_value("c", "a")
+    render(ITEMS, value="a", key="c")
+    sent = calls[-1]["data"]["current"]
+    for _ in range(2):
+        state["c"] = had
+        calls[-1]["on_selected_value_change"]()
+        assert render(ITEMS, value="a", key="c") == "a"
+        assert calls[-1]["data"]["current"] == sent
+
+
+def test_what_the_browser_sent_last_is_kept_for_so_many(state, load, monkeypatch):
+    monkeypatch.setattr(_current, "_MOST_SENT_BACK", 2)
+    render, calls = load("select_picker")
+    for key in ("c", "d", "e"):
+        render(ITEMS, value="a", key=key)
+        _pick(state, calls[-1], "b")
+    assert [key for _, key in _current._last_sent_back] == ["d", "e"]
+
+
 def test_a_range_the_app_undoes(state, load):
     render, calls = load("date_range_picker")
     first = {"start_date": "2026-03-09", "end_date": "2026-03-09"}

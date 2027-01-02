@@ -15,6 +15,7 @@ import copy
 import functools
 import hashlib
 import json
+import threading
 import uuid
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
@@ -36,6 +37,7 @@ _MOST_SENT = 1000
 # another value there. So this cannot be kept in the session state.
 _last_sent_back: dict[tuple[str, str], str] = {}
 _MOST_SENT_BACK = 10_000
+_sent_back_lock = threading.Lock()
 
 # Streamlit 1.51 tells components without a key apart by where they are only,
 # later versions also by everything they are given.
@@ -80,6 +82,18 @@ def _session_and(key: str) -> tuple[str, str]:
 def _digest(given: Any) -> str:
     text = json.dumps(given, sort_keys=True, default=repr)
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def sent_back(key: str, state: Mapping[str, Any] | None) -> str:
+    """Remember what the browser has, and sends again."""
+    digest = _digest(state)
+    session_and_key = _session_and(key)
+    with _sent_back_lock:
+        _last_sent_back.pop(session_and_key, None)
+        _last_sent_back[session_and_key] = digest
+        if len(_last_sent_back) > _MOST_SENT_BACK:
+            del _last_sent_back[next(iter(_last_sent_back))]
+    return digest
 
 
 def _save(key: str, sent: Mapping[str, Any]) -> None:
@@ -156,12 +170,7 @@ def noting(
 def _note(key: str, default: Mapping[str, Any]) -> None:
     """Note that what the component is now comes from the user."""
     state = _state(key, default)
-    digest = _digest(state)
-    session_and_key = _session_and(key)
-    _last_sent_back.pop(session_and_key, None)
-    _last_sent_back[session_and_key] = digest
-    if len(_last_sent_back) > _MOST_SENT_BACK:
-        _last_sent_back.pop(next(iter(_last_sent_back)), None)
+    digest = sent_back(key, state)
     sent = st.session_state.get(_SENT_KEY, {}).get(key)
     if sent is not None and sent["old"] != digest:
         _save(key, {**sent, "now": state, "old": None})
