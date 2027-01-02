@@ -325,3 +325,60 @@ def test_components_that_are_gone_are_forgotten(state, load, monkeypatch):
     first = calls[0]["data"]["current"]
     render(ITEMS, key="c0")
     assert calls[-1]["data"]["current"] == first
+
+
+def test_looking_for_components_that_are_gone_stays_rare(state, load, monkeypatch):
+    monkeypatch.setattr(_current, "_MOST_SENT", 10)
+    lookups = 0
+
+    class Counting(dict):
+        def __contains__(self, name):
+            nonlocal lookups
+            lookups += 1
+            return super().__contains__(name)
+
+    counting = Counting()
+    monkeypatch.setattr(st, "session_state", counting)
+    render, _ = load("select_picker")
+    for number in range(200):
+        render(ITEMS, key=f"c{number}")
+        counting[f"c{number}"] = {"selected_value": None}
+    assert len(counting[_current._SENT_KEY]) == 200
+    # A few for each component, not one for each of the others every time.
+    assert lookups < 200 * 10
+
+
+def test_an_empty_key_works_where_streamlit_has_no_state_for_one(load, monkeypatch):
+    class Refusing(dict):
+        def _refuse(self, name):
+            if name == "":
+                raise ValueError("Invalid key")
+
+        def get(self, name, default=None):
+            self._refuse(name)
+            return super().get(name, default)
+
+        def __contains__(self, name):
+            self._refuse(name)
+            return super().__contains__(name)
+
+    render, calls = load("select_picker")
+    monkeypatch.setattr(st, "session_state", Refusing())
+    assert render(ITEMS, value="a", key="") == "a"
+    assert calls[-1]["key"] == ""
+    assert "current" not in calls[-1]["data"]
+
+
+def test_without_a_key_items_may_have_keys_of_several_types(state, load):
+    render, calls = load("select_picker")
+    items = [{"label": "a", "value": "a", 1: 2}]
+    for _ in range(2):
+        assert render(items, value="a") == "a"
+    assert calls[0]["key"] == calls[1]["key"]
+
+
+def test_a_changed_private_function_of_streamlit_means_no_key(state, load, monkeypatch):
+    monkeypatch.setattr(form_utils, "current_form_id", lambda: "")
+    render, calls = load("select_picker")
+    assert render(ITEMS, value="a") == "a"
+    assert calls[-1].get("key") is None

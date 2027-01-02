@@ -28,8 +28,9 @@ from streamlit.runtime.scriptrunner import get_script_run_ctx
 # st.session_state, and drops them with the session.
 _PREFIX = "$$STREAMLIT_INTERNAL_KEY_ST_RSUITE_"
 _SENT_KEY = f"{_PREFIX}CURRENT"
+_LIMIT_KEY = f"{_PREFIX}CURRENT_LIMIT"
 
-# What is kept about components that are gone.
+# From how many components on the ones that are gone are forgotten.
 _MOST_SENT = 1000
 
 # What the browser last sent, as a digest, by session and component. It sends that
@@ -59,7 +60,9 @@ def key_without_one(default: Mapping[str, Any], data: Mapping[str, Any]) -> str 
         from streamlit.elements.lib.form_utils import current_form_id
 
         place = [st._main._active_dg._root_container, current_form_id(st._main)]
-    except (AttributeError, ImportError):
+    except (AttributeError, ImportError, TypeError, ValueError):
+        # These are private to Streamlit, so a later version may change them.
+        # The component then works as it did without this key.
         return None
     given = [data.get("kind")] if _ONLY_PLACE_COUNTS else [default, data]
     # Streamlit leaves components without a key out when an app loops over
@@ -80,7 +83,11 @@ def _session_and(key: str) -> tuple[str, str]:
 
 
 def _digest(given: Any) -> str:
-    text = json.dumps(given, sort_keys=True, default=repr)
+    try:
+        text = json.dumps(given, sort_keys=True, default=repr)
+    except TypeError:
+        # Keys of several types have no order.
+        text = repr(given)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -98,8 +105,11 @@ def sent_back(key: str, state: Mapping[str, Any] | None) -> str:
 
 def _save(key: str, sent: Mapping[str, Any]) -> None:
     others = st.session_state.get(_SENT_KEY, {})
-    if len(others) >= _MOST_SENT:
+    if len(others) >= st.session_state.get(_LIMIT_KEY, _MOST_SENT):
         others = {name: others[name] for name in others if name in st.session_state}
+        # Looking all of them up takes long, so not again for every component of
+        # an app that has this many.
+        st.session_state[_LIMIT_KEY] = max(_MOST_SENT, 2 * len(others))
     # A new dict, since changes inside a stored one can go unnoticed.
     st.session_state[_SENT_KEY] = {**others, key: sent}
 

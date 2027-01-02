@@ -324,9 +324,12 @@ def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
     def wrapper(**kwargs: Any) -> Any:
         if _checking.get():
             raise _Checked(kwargs["default"], kwargs["data"])
-        if kwargs.get("key") is not None:
+        key = kwargs.get("key")
+        if key is not None and (str(key) or "" in _requests()):
             return with_key(**kwargs)
-        if _current.data_keys.get():
+        # Streamlit renders components with an empty key, but later versions
+        # refuse to look up the state of one.
+        if key is None and _current.data_keys.get():
             key = _current.key_without_one(kwargs["default"], kwargs["data"])
             if key is not None:
                 try:
