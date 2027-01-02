@@ -60,7 +60,8 @@ def test_check_picker_disabled_item_not_selectable(page: Page):
     )
     # The selection must not change; give the (non-)rerun a moment to happen.
     page.wait_for_timeout(500)
-    expect(page.get_by_test_id("echo-ckp")).to_contain_text("ckp=react")
+    # Exact: "ckp=react|django" would contain the expected text too.
+    expect(page.get_by_test_id("echo-ckp")).to_have_text("ckp=react")
 
 
 def test_check_picker_shows_labels_and_count_badge(page: Page):

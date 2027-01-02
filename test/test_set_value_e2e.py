@@ -4,11 +4,16 @@ whatever the user picked before, and the user can change it again."""
 from pathlib import Path
 
 import pytest
+import streamlit as st
+from packaging.version import Version
 from playwright.sync_api import Page, expect
 
 from e2e_utils import StreamlitRunner
 
 pytestmark = pytest.mark.browser
+
+# Older versions keep the content of a closed popover mounted for a while.
+_CLOSED_POPOVER_UNMOUNTS = Version("1.59")
 
 FIXTURE_APP = Path(__file__).parent / "set_value_e2e_app.py"
 
@@ -89,9 +94,14 @@ def test_a_value_refused_while_out_of_sight_does_not_come_back(page: Page):
     popover.click()
     expect(_tile(page, "limited", "one")).to_be_checked()
     page.keyboard.press("Escape")
-    page.wait_for_timeout(500)
-    if page.locator(".st-key-limited input").count():
-        pytest.skip("this Streamlit keeps a closed popover mounted")
+    mounted = page.locator(".st-key-limited input")
+    if Version(st.__version__) >= _CLOSED_POPOVER_UNMOUNTS:
+        # Never skip here: a slow unmount would drop the test and stay green.
+        expect(mounted).to_have_count(0)
+    else:
+        page.wait_for_timeout(500)
+        if mounted.count():
+            pytest.skip("this Streamlit keeps a closed popover mounted")
     # Nothing on screen can confirm it.
     page.get_by_role("button", name="set limited").click()
     expect(echo).to_have_text("limited=three changes=0")
