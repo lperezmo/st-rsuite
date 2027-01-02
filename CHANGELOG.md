@@ -1,6 +1,67 @@
 # CHANGELOG
 
 
+## v0.14.2 (2027-01-02)
+
+### Bug Fixes
+
+- Components show what was picked when they open again
+  ([#42](https://github.com/lperezmo/st-rsuite/pull/42),
+  [`010d51a`](https://github.com/lperezmo/st-rsuite/commit/010d51a6a64b95f22fe41c9b72f51bdd25446995))
+
+A component in a popover or dialog that was opened again went back to value= on screen while Python
+  kept what the user picked. All components with a value now show what Python has.
+
+A value from set_value that the component refused could come back in Python after the browser had
+  confirmed it. It no longer does.
+
+### Chores
+
+- Bump demo app requirement to v0.14.1
+  ([`edecb33`](https://github.com/lperezmo/st-rsuite/commit/edecb33c8959a4e38c8c574415d60f8f1bf1d694))
+
+- **deps**: Bump Pillow from 13.0.0 to 13.1.0 ([#43](https://github.com/lperezmo/st-rsuite/pull/43),
+  [`e200d71`](https://github.com/lperezmo/st-rsuite/commit/e200d7162f21be4e0288c30637f1b4da92e2580d))
+
+Fixes GHSA-rr9w-vmjp-9cg9 and the other flaws listed in the 13.1.0 release notes.
+
+Claude-Session: https://claude.ai/code/session_01Q2GgoAw36DzXt8wT5y6hLz
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+- **deps**: Bump pyarrow to 26.0.1 for the Brotli fix
+  ([`a290f7d`](https://github.com/lperezmo/st-rsuite/commit/a290f7da4ce099ee3521e657b65acb5909b5df1b))
+
+pyarrow wheels before 26.0.1 bundle a Brotli decoder with an out-of-bounds write (CVE-2026-111497,
+  GHSA-9v8h-qqgm-4m35). Only uv.lock changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+Claude-Session: https://claude.ai/code/session_01Q2GgoAw36DzXt8wT5y6hLz
+
+- **deps-dev**: Bump ws to 8.23.4 ([#41](https://github.com/lperezmo/st-rsuite/pull/41),
+  [`3c2f9c5`](https://github.com/lperezmo/st-rsuite/commit/3c2f9c59c58e1ce5173e819fd8a38b223a0ad1cb))
+
+Older versions can be stalled by a peer sending many tiny chunks (GHSA-25qv-j4h4-x525). Only the
+  test DOM, happy-dom, brings ws in.
+
+Claude-Session: https://claude.ai/code/session_01Q2GgoAw36DzXt8wT5y6hLz
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+### Continuous Integration
+
+- Run the browser tests on two workers and skip the apt step
+  ([#40](https://github.com/lperezmo/st-rsuite/pull/40),
+  [`3b74a47`](https://github.com/lperezmo/st-rsuite/commit/3b74a47be9cedf2b3ad2d8c4dd2b3bdfadb36444))
+
+* ci: run the browser tests on four workers and skip the apt step
+
+* ci: keep the browser tests strict when workers share the machine
+
+* ci: use two browser test workers so fixed waits keep their margin
+
+
 ## v0.14.1 (2026-12-23)
 
 ### Bug Fixes
