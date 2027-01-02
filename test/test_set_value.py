@@ -385,6 +385,20 @@ def test_a_value_refused_time_after_time_out_of_sight_does_not_come_back(
     assert render(key="c", value=limit) == limit
 
 
+def test_setting_and_refusing_a_value_by_turns_ends(state, limited):
+    render, calls = limited
+    for number in range(100):
+        if number % 2 == 0:
+            set_value("c", 80)
+        render(key="c", value=10, max_value=50 if number % 2 else 100)
+        request = calls[-1]["data"]["setValue"]
+        if request["confirmed"]:
+            break
+        # Each confirmation brings about the next run.
+        _remount(state, calls[-1])
+    assert number < 20
+
+
 def test_components_do_not_keep_each_other_running(state, limited):
     """Limits that move in every run, and refuse a value in every other one."""
     render, calls = limited

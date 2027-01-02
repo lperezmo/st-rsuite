@@ -76,6 +76,14 @@ def _browser_state(key: str) -> tuple[dict[str, Any], str | None]:
     return state, state.pop(_ID, None)
 
 
+def _turns(request: Mapping[str, Any]) -> dict[str, Any]:
+    """How often ``value=`` took over in the chain of runs this one belongs to."""
+    if all(other.get("confirmed", True) for other in _requests().values()):
+        # No confirmation brought this run about, so it starts a new chain.
+        return {"turns": 0}
+    return {name: request[name] for name in ("turns", "counted") if name in request}
+
+
 def _check(func: Callable[..., Any], bound: inspect.BoundArguments) -> _Checked:
     """Run a component function up to where it would render."""
     token = _checking.set(True)
@@ -131,6 +139,7 @@ def _accept(
         "state": state,
         "data": {name: checked.data[name] for name in data_keys},
         "accepted": value,
+        **_turns(request),
     }
     st.session_state[key] = {
         **copy.deepcopy(state),
@@ -175,12 +184,10 @@ def _give_way(
         # set_value: also when the component does not take that either.
         request["data"] = None
         return
-    turns = request.get("turns", 0)
-    if all(other.get("confirmed", True) for other in _requests().values()):
-        # No confirmation brought this run about, so it starts a new chain.
-        turns = 0
+    chain = _turns(request)
+    turns = chain.get("turns", 0)
     # The browser answers once with each id.
-    if (confirmed or seen in issued) and seen != request.get("counted"):
+    if (confirmed or seen in issued) and seen != chain.get("counted"):
         turns += 1
     if key not in st.session_state or turns > _MOST_TURNS:
         request["data"] = None
