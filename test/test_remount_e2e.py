@@ -86,7 +86,10 @@ def _pick(page: Page, component: str = "radio_tile"):
     if component in POPUPS:
         # A corner, away from the tags and the clear button.
         root.get_by_role("combobox").first.click(position={"x": 8, "y": 8}, force=True)
-        page.locator(".rs-picker-popup").get_by_text("two", exact=True).click()
+        # Not with the mouse: Streamlit 1.59 and 1.60 take that for a click outside
+        # the popover, and close it before some pickers see the click.
+        option = page.locator(".rs-picker-popup").get_by_text("two", exact=True)
+        option.evaluate("option => option.click()")
     elif component in DATES:
         root.locator("input.rs-input").click()
         page.keyboard.press("ArrowUp")
@@ -104,7 +107,7 @@ def _pick_and_wait(page: Page, component: str = "radio_tile", echo: str = "echo"
     expect(page.get_by_test_id(echo).last).not_to_have_text(value)
     # Reruns for what is typed come one by one.
     page.wait_for_timeout(500)
-    # A click in the popup of a picker also closes the popover around it.
+    # The popover may have closed with the popup of a picker.
     picked = POPUPS.get(component) or _screen(page), _value(page, echo)
     assert picked[0] != screen
     assert picked[1].endswith("changes=1")
