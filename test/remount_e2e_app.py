@@ -33,7 +33,8 @@ COMPONENTS = {
 }
 
 if "creatable" in st.query_params:
-    COMPONENTS["tag_picker"]["creatable"] = True
+    more = [{"label": "six", "value": "six"}] if st.checkbox("more") else []
+    COMPONENTS["tag_picker"] |= {"creatable": True, "items": ITEMS + more}
 
 name = st.query_params.get("component", "radio_tile")
 how = st.query_params.get("how", "popover")
@@ -43,6 +44,8 @@ st.session_state.setdefault("changes", 0)
 
 def count():
     st.session_state.changes += 1
+    if "undo" in st.query_params:
+        st.session_state["it"] = {"selected_value": "one"}
 
 
 def component(**kwargs):
@@ -103,6 +106,24 @@ elif how == "moved":
 elif how == "gone":
     if not st.checkbox("hide"):
         component()
+elif how == "twins":
+    # The same without a key, which Streamlit tells apart by where they are.
+    values = st.session_state.setdefault("values", {})
+
+    @st.fragment
+    def twin(where):
+        values[where] = component(key=None)
+        st.html(f"<pre data-testid='{where}'>{values[where]}</pre>")
+
+    if not st.checkbox("hide"):
+        twin("main")
+    with st.sidebar:
+        twin("sidebar")
+    with st.form("form"):
+        st.form_submit_button("submit")
+        values["form"] = component(key=None)
+    if st.checkbox("one more"):
+        component(key=None)
 elif how == "value":
     with st.popover("open"):
         component(value="three" if st.checkbox("other") else "one")

@@ -7,7 +7,6 @@ what the component returns. ``set_value`` is the explicit way to replace it.
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import functools
 import inspect
@@ -17,7 +16,10 @@ from contextvars import ContextVar
 from typing import Any, ParamSpec, TypeVar
 
 import streamlit as st
-from streamlit.errors import StreamlitDuplicateElementKey
+from streamlit.errors import (
+    StreamlitDuplicateElementId,
+    StreamlitDuplicateElementKey,
+)
 
 from st_rsuite import _current
 
@@ -315,7 +317,9 @@ def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
         }
         for name, value in kwargs.items():
             if name.startswith("on_") and callable(value):
-                kwargs[name] = _without_set_values(key, value)
+                kwargs[name] = _current.from_browser(
+                    key, kwargs["default"], _without_set_values(key, value)
+                )
         return render(**kwargs)
 
     def wrapper(**kwargs: Any) -> Any:
@@ -325,10 +329,12 @@ def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
             return with_key(**kwargs)
         if _current.data_keys.get():
             key = _current.key_without_one(kwargs["default"], kwargs["data"])
-            # Streamlit allows two of the same when one is in the sidebar or in
-            # another form, but not two with the same key.
-            with contextlib.suppress(StreamlitDuplicateElementKey):
-                return with_key(**{**kwargs, "key": key})
+            if key is not None:
+                try:
+                    return with_key(**{**kwargs, "key": key})
+                except StreamlitDuplicateElementKey:
+                    # The app knows nothing of this key.
+                    raise StreamlitDuplicateElementId("bidi_component") from None
         return render(**kwargs)
 
     return wrapper

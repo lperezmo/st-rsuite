@@ -28,10 +28,11 @@ type SetValueRequest = {
   data: Record<string, unknown> | null;
 };
 
-/** What the component is in Python. */
+/** What the component is in Python, without what the user selected since. */
 type Current = {
-  /** New whenever the state is. */
+  /** New when the app changes the state, not when the user does. */
   id: string;
+  /** Without an entry, `value=` counts. */
   state: Record<string, unknown>;
   /** The entry of `data` that carries each entry of the state. */
   names: Record<string, string>;
@@ -51,8 +52,8 @@ function keep<T>(all: Map<string, T>, key: string, entry: T): T {
   return entry;
 }
 
-// What the user selected, by the id of the state Python had then. Python may not
-// have it yet: a run takes time, and a form waits until it is submitted. Streamlit
+// What the user selected, by the id of what Python sent. Python may not have all
+// of it yet: a run takes time, and a form waits until it is submitted. Streamlit
 // still sends it if the component is unmounted.
 const edits = new Map<string, Record<string, unknown>>();
 
@@ -104,7 +105,7 @@ function startFrom(
     data: Object.fromEntries(
       Object.entries(current.names).map(([name, entry]) => [
         entry,
-        state[name],
+        name in state ? state[name] : data[entry],
       ]),
     ),
     id: current.id,
@@ -120,36 +121,11 @@ function givenTo(current: Current, data: Record<string, unknown>): string {
   );
 }
 
-/**
- * Python sends everything again when the value changes. What is still the same
- * keeps its identity: RSuite starts over with a new list of items, and drops the
- * tags the user created.
- */
-function useUnchanged<TData extends Record<string, unknown>>(
-  incoming: TData,
-): TData {
-  const last = useRef({ incoming, data: incoming });
-  if (last.current.incoming !== incoming) {
-    const before: Record<string, unknown> = last.current.data;
-    const data = Object.fromEntries(
-      Object.entries(incoming).map(([name, value]) => [
-        name,
-        typeof value === "object" &&
-        JSON.stringify(value) === JSON.stringify(before[name])
-          ? before[name]
-          : value,
-      ]),
-    ) as TData;
-    last.current = { incoming, data };
-  }
-  return last.current.data;
-}
-
 export function SetValue<
   TData extends Record<string, unknown>,
   TSet extends SetStateValue,
 >({
-  data: incoming,
+  data,
   setStateValue,
   children,
 }: {
@@ -157,7 +133,6 @@ export function SetValue<
   setStateValue: TSet;
   children: (data: TData, setStateValue: TSet) => ReactNode;
 }) {
-  const data = useUnchanged(incoming);
   // Python forgets the request when the app clears its session state, while the
   // browser keeps the value. So does what is shown.
   const last = useRef<SetValueRequest | null>(null);
@@ -181,21 +156,24 @@ export function SetValue<
     edited: false,
   });
 
-  // Counts until `value=` changes or the app sets a value. Until the user edits
-  // the component, Python may still have been on the way to what it has now.
+  // Counts until `value=` changes or the app sets a value.
   const start = useRef<Start | null | undefined>(undefined);
   const turn = useRef(0);
   const show = request?.show;
   if (start.current === undefined) {
     start.current = current ? startFrom(current, data, show) : null;
-  } else if (start.current && current) {
+  } else if (start.current) {
     if (
-      start.current.given !== givenTo(current, data) ||
-      start.current.show !== show
+      start.current.show !== show ||
+      (current && start.current.given !== givenTo(current, data))
     ) {
       start.current = null;
       turn.current++;
-    } else if (start.current.id !== current.id && !latest.current.edited) {
+    } else if (
+      current &&
+      start.current.id !== current.id &&
+      !latest.current.edited
+    ) {
       start.current = startFrom(current, data, show);
       turn.current++;
     }

@@ -131,30 +131,6 @@ test("value= is shown when a new request comes without its data", () => {
   expect(view.sent).toEqual([]);
 });
 
-test("what did not change stays the same object", () => {
-  const seen: unknown[] = [];
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  roots.add(root);
-  for (const [label, id] of [
-    ["a", 1],
-    ["a", 2],
-    ["b", 3],
-  ])
-    act(() =>
-      root.render(
-        <SetValue data={{ items: [{ label }], id }} setStateValue={() => {}}>
-          {(data) => {
-            seen[data.id as number] = data.items;
-            return null;
-          }}
-        </SetValue>,
-      ),
-    );
-  expect(seen[2]).toBe(seen[1]);
-  expect(seen[3]).toEqual([{ label: "b" }]);
-});
-
 const current = (value: string | null) => ({
   id: `state-${++ids}`,
   state: { selected_value: value },
@@ -209,4 +185,20 @@ test("a set value is shown over what was there, and confirmed with later picks",
     ["selected_value", "picked"],
     ["set_value_id", setValue.id],
   ]);
+});
+
+test("a value the app no longer takes is replaced without a state", () => {
+  const setValue = { ...request("set"), confirmed: true };
+  const view = mount({ setValue, current: current("set") });
+  expect(view.shown()).toBe("set");
+  const gone = { ...setValue, show: "gone", data: null };
+  const now = { ...current("set"), state: {} };
+  view.show({ setValue: gone, current: now });
+  expect(view.shown()).toBe("start");
+  view.unmount();
+  const again = mount({ setValue: gone, current: now });
+  expect(again.shown()).toBe("start");
+  again.pick();
+  again.unmount();
+  expect(mount({ setValue: gone, current: now }).shown()).toBe("picked");
 });

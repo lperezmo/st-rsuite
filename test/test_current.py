@@ -8,10 +8,11 @@ from typing import Any
 import pytest
 import streamlit as st
 from registration_stub import stubbed_registration
-from streamlit.errors import StreamlitDuplicateElementKey
+from streamlit.elements.lib import form_utils
+from streamlit.errors import StreamlitDuplicateElementId, StreamlitDuplicateElementKey
 
-from st_rsuite import _current
-from st_rsuite._set_value import set_value, with_set_value
+from st_rsuite import _current, _set_value
+from st_rsuite._set_value import set_value, settable, with_set_value
 
 ITEMS = [{"label": name, "value": name} for name in "ab"]
 DAY = dt.date(2026, 3, 9)
@@ -89,57 +90,118 @@ def test_says_which_entry_carries_the_value(state, load, widget, kwargs, key):
     assert all(value is not None for value in carried.values())
 
 
-def test_the_id_changes_with_the_state_only(state, load):
+def _pick(state, call, value):
+    """The browser sends what the user selected."""
+    state[call["key"]] = {"selected_value": value}
+    call["on_selected_value_change"]()
+
+
+def test_nothing_new_is_sent_after_the_user_selected(state, load):
     render, calls = load("select_picker")
-    sent = []
+    render(ITEMS, value="a", key="c")
+    for value in ("b", None, "a"):
+        _pick(state, calls[-1], value)
+        assert render(ITEMS, value="a", key="c") == value
+        assert calls[-1]["data"] == calls[0]["data"]
 
-    def run(value="a"):
-        render(ITEMS, value=value, key="c")
-        sent.append(calls[-1]["data"]["current"])
-        return sent[-1]
 
-    first = run()
-    assert run() == first
-    assert run(value="b") == first
-    state["c"] = {"selected_value": "b"}
-    assert run()["state"] == {"selected_value": "b"}
-    state["c"] = {"selected_value": None}
-    assert run()["state"] == {"selected_value": None}
-    state["c"] = {"selected_value": "a"}
+def test_the_id_is_new_when_something_else_changes_the_value(state, load):
+    render, calls = load("select_picker")
+    seen = []
+
+    def run(**kwargs):
+        value = render(ITEMS, **{"value": "a", "key": "c", **kwargs})
+        current = calls[-1]["data"]["current"]
+        assert current["id"] not in seen
+        assert current["state"] == {"selected_value": value}
+        seen.append(current["id"])
+
+    def undo():
+        state["c"] = {"selected_value": "a"}
+
     run()
-    # The component was not in the last run, so Streamlit dropped its state.
+    # Streamlit dropped the state, since the component was not in the last run.
     del state["c"]
     run()
-    # Nothing selected before counts after this, also when the value is the same.
+    # The same value as before, but what the user selected no longer counts.
     set_value("c", "a")
     run()
-    ids = [each["id"] for each in sent]
-    assert ids[0] == ids[1] == ids[2]
-    assert len(set(ids)) == len(ids) - 2
+    _pick(state, calls[-1], "b")
+    state["c"] = {"selected_value": None}
+    run(on_change=undo)
+    _pick(state, calls[-1], "b")
+    run()
 
 
-def test_a_component_without_a_key(state, load):
+def test_a_value_the_component_no_longer_takes_is_not_sent(state):
+    calls = []
+
+    @with_set_value
+    def component(**kwargs: Any):
+        calls.append(kwargs)
+        return state.setdefault(kwargs["key"], dict(kwargs["default"]))
+
+    @settable("value")
+    def render(*, key: str, value: int, most: int):
+        if value > most:
+            raise ValueError("too much")
+        return component(
+            key=key,
+            default={"selected_value": value},
+            data={"value": value},
+            on_selected_value_change=lambda: None,
+        )
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_set_value, "_MOST_TURNS", 0)
+        set_value("c", 80)
+        render(key="c", value=10, most=100)
+        request = calls[-1]["data"]["setValue"]
+        assert calls[-1]["data"]["current"]["state"] == {"selected_value": 80}
+        state["c"] = {**request["state"], "set_value_id": request["id"]}
+        render(key="c", value=10, most=50)
+    data = calls[-1]["data"]
+    assert data["setValue"]["data"] is None
+    assert data["current"]["state"] == {}
+    assert data["current"]["id"] != calls[0]["data"]["current"]["id"]
+
+
+@pytest.mark.parametrize("only_place_counts", [True, False])
+def test_a_component_without_a_key(state, load, monkeypatch, only_place_counts):
+    monkeypatch.setattr(_current, "_ONLY_PLACE_COUNTS", only_place_counts)
     render, calls = load("select_picker")
     render(ITEMS, value="a")
-    key = calls[-1]["key"]
-    state[key] = {"selected_value": "b"}
+    _pick(state, calls[-1], "b")
     assert render(ITEMS, value="a") == "b"
-    assert calls[-1]["key"] == key
-    assert calls[-1]["data"]["current"]["state"] == {"selected_value": "b"}
-    # As without a key, it is another component when it is given something else.
-    assert render(ITEMS, value="a", placeholder="new") == "a"
-    assert calls[-1]["key"] != key
+    assert calls[-1]["key"] == calls[0]["key"]
+    # The same component only where Streamlit takes it for the same.
+    same = render(ITEMS, value="a", placeholder="new") == "b"
+    assert same is only_place_counts
+    # Elsewhere on the page it is another one.
+    with st.sidebar:
+        assert render(ITEMS, value="a") == "a"
+    with monkeypatch.context() as patch:
+        # There are no forms outside a running app.
+        patch.setattr(form_utils, "current_form_id", lambda _dg: "form")
+        assert render(ITEMS, value="a") == "a"
 
 
 def test_two_of_the_same_without_a_key(state, load):
     render, calls = load("select_picker")
     render(ITEMS)
-    render, calls = load("select_picker", taken=(calls[-1]["key"],))
-    render(ITEMS)
-    assert calls[-1].get("key") is None
-    assert "current" not in calls[-1]["data"]
+    render, _ = load("select_picker", taken=(calls[-1]["key"],))
+    with pytest.raises(StreamlitDuplicateElementId):
+        render(ITEMS)
     with pytest.raises(StreamlitDuplicateElementKey):
         load("select_picker", taken=("c",))[0](ITEMS, key="c")
+
+
+def test_without_a_place_there_is_no_key(state, load, monkeypatch):
+    monkeypatch.setattr(st, "_main", None)
+    render, calls = load("select_picker")
+    assert render(ITEMS, value="a") == "a"
+    assert calls[-1].get("key") is None
+    assert "current" not in calls[-1]["data"]
 
 
 def test_components_that_are_gone_are_forgotten(state, load, monkeypatch):

@@ -239,6 +239,54 @@ def test_a_created_tag_is_shown_again(page: Page, streamlit_app: StreamlitRunner
     page.get_by_text("move").click()
     expect(tags).to_have_text(["one", "four", "five"])
     assert _value(page) == value
+    page.get_by_text("more").click()
+    expect(page.get_by_test_id("runs")).to_have_text("5")
+    page.wait_for_timeout(300)
+    expect(tags).to_have_text(["one", "four", "five"])
+
+
+def test_a_pick_the_app_undoes(page: Page, streamlit_app: StreamlitRunner):
+    _open(page, streamlit_app, "popover", undo="1")
+    _pick(page)
+    expect(page.get_by_test_id("echo")).to_have_text("value=one changes=1")
+    _close_popover(page)
+    _open_popover(page)
+    _shows(page, ([True, False, False], "value=one changes=1"))
+
+
+def test_twins_without_a_key_keep_apart(page: Page, streamlit_app: StreamlitRunner):
+    _open(page, streamlit_app, "twins")
+    main = page.get_by_test_id("stMain").locator(".react-root").first
+    sidebar = page.get_by_test_id("stSidebar").locator(".react-root")
+
+    def pick(root: Locator, number: int):
+        root.locator("input").nth(number).evaluate("input => input.click()")
+
+    def are(where: dict[str, int]):
+        for name, number in where.items():
+            expect(page.get_by_test_id(name)).to_have_text(
+                ("one", "two", "three")[number]
+            )
+        page.wait_for_timeout(300)
+        roots = {"main": main, "sidebar": sidebar}
+        for name, number in where.items():
+            expect(roots[name].locator("input").nth(number)).to_be_checked()
+
+    pick(main, 1)
+    are({"main": 1, "sidebar": 0})
+    pick(sidebar, 2)
+    are({"main": 1, "sidebar": 2})
+    _button(page, "rerun").click()
+    page.wait_for_timeout(500)
+    are({"main": 1, "sidebar": 2})
+    page.get_by_text("hide").click()
+    expect(page.get_by_test_id("main")).to_have_count(0)
+    are({"sidebar": 2})
+    page.get_by_text("hide").click()
+    are({"main": 0, "sidebar": 2})
+    # Two in the same place are still an error.
+    page.get_by_text("one more").click()
+    expect(page.get_by_test_id("stException")).to_contain_text("DuplicateElementId")
 
 
 def test_a_popover_closed_right_after_a_pick(

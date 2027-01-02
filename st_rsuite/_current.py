@@ -2,16 +2,21 @@
 
 The browser may mount a component again at any time, for example when a popover
 opens. ``value=`` is only where the component started, so it cannot show what
-the user selected before. Python says what that is with every render.
+the user selected before.
+
+Python sends the value the component had when it started, or since something
+other than the user changed it. The browser adds what the user selected since.
+So nothing is sent again after every change, however much data a component has.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -25,53 +30,97 @@ _SENT_KEY = f"{_PREFIX}CURRENT"
 # What is kept about components that are gone.
 _MOST_SENT = 1000
 
+# Streamlit 1.51 tells components without a key apart by where they are only,
+# later versions also by everything they are given.
+_ONLY_PLACE_COUNTS = st.__version__.startswith("1.51.")
+
 # The entries of the frontend data that carry the value, in the order of the
 # component's state.
 data_keys: ContextVar[tuple[str, ...]] = ContextVar("st_rsuite_data_keys", default=())
 
 
-def key_without_one(default: Mapping[str, Any], data: Mapping[str, Any]) -> str:
-    """A key for a component that the app gave none.
+def key_without_one(default: Mapping[str, Any], data: Mapping[str, Any]) -> str | None:
+    """A key for a component that the app gave none, or None if there can be none.
 
-    Streamlit tells components without a key apart by everything they are given,
-    so nothing could be added to ``data`` without starting them over. This key
-    changes when what the app gives changes, as their identity does anyway.
+    Nothing could be added to the ``data`` of a component without a key without
+    starting it over. This key stays the same for as long as the component would
+    be the same without one.
     """
-    given = json.dumps([default, data], sort_keys=True, default=repr)
+    try:
+        from streamlit.elements.lib.form_utils import current_form_id
+
+        place = [st._main._active_dg._root_container, current_form_id(st._main)]
+    except (AttributeError, ImportError):
+        return None
+    given = [data.get("kind")] if _ONLY_PLACE_COUNTS else [default, data]
+    text = json.dumps([place, given], sort_keys=True, default=repr)
     # Streamlit leaves components without a key out when an app loops over
     # st.session_state, and knows them by this ending.
-    return f"{_PREFIX}{hashlib.sha256(given.encode()).hexdigest()}-None"
+    return f"{_PREFIX}{hashlib.sha256(text.encode()).hexdigest()}-None"
+
+
+def _state(key: str, default: Mapping[str, Any]) -> dict[str, Any] | None:
+    state = st.session_state.get(key, {})
+    if not isinstance(state, Mapping):
+        return None
+    return {name: copy.deepcopy(state.get(name, default[name])) for name in default}
+
+
+def _save(key: str, sent: Mapping[str, Any]) -> None:
+    others = st.session_state.get(_SENT_KEY, {})
+    if len(others) >= _MOST_SENT:
+        others = {name: others[name] for name in others if name in st.session_state}
+    # A new dict, since changes inside a stored one can go unnoticed.
+    st.session_state[_SENT_KEY] = {**others, key: sent}
 
 
 def current(
     key: str, default: Mapping[str, Any], request: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
-    """The component's state in this run, for a browser that mounts it.
+    """What a browser that mounts the component starts from.
 
-    ``id`` is new whenever that state is not what it was in the last run, or the
-    component starts over. What the user does in the browser belongs to the id
-    it had then, until Python has seen it.
+    ``id`` is new when the component starts over, the app sets its value or
+    something else in Python changes it. What the user does in the browser
+    belongs to the id it had then.
     """
     names = data_keys.get()
-    known = key in st.session_state
-    state = st.session_state[key] if known else {}
-    if not names or not isinstance(state, Mapping):
-        return None
-    state = {name: copy.deepcopy(state.get(name, default[name])) for name in default}
-    if request is not None and request["data"] is None and state == request["state"]:
-        # The component no longer takes this value, and returns value= instead.
+    state = _state(key, default)
+    if not names or state is None:
         return None
     show = None if request is None else request["show"]
-    sent = st.session_state.get(_SENT_KEY, {})
-    last = sent.get(key)
-    if last is None or not known or last["state"] != state or last["show"] != show:
-        last = {"id": uuid.uuid4().hex, "state": state, "show": show}
-        if len(sent) >= _MOST_SENT:
-            sent = {name: sent[name] for name in sent if name in st.session_state}
-        # A new dict, since changes inside a stored one can go unnoticed.
-        st.session_state[_SENT_KEY] = {**sent, key: last}
+    sent = st.session_state.get(_SENT_KEY, {}).get(key)
+    if (
+        sent is None
+        or key not in st.session_state
+        or sent["show"] != show
+        or sent["now"] != state
+    ):
+        # A value the component no longer takes is not what it returns.
+        refused = request and request["data"] is None and state == request["state"]
+        sent = {
+            "id": uuid.uuid4().hex,
+            "state": {} if refused else state,
+            "now": state,
+            "show": show,
+        }
+        _save(key, sent)
     return {
-        "id": last["id"],
-        "state": state,
+        "id": sent["id"],
+        "state": sent["state"],
         "names": dict(zip(default, names, strict=True)),
     }
+
+
+def from_browser(
+    key: str, default: Mapping[str, Any], callback: Callable[..., Any]
+) -> Callable[..., Any]:
+    """Note what the browser changed, before ``callback`` can change it too."""
+
+    @functools.wraps(callback)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        sent = st.session_state.get(_SENT_KEY, {}).get(key)
+        if sent is not None:
+            _save(key, {**sent, "now": _state(key, default)})
+        return callback(*args, **kwargs)
+
+    return wrapper
