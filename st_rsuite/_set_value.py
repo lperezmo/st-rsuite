@@ -16,6 +16,12 @@ from contextvars import ContextVar
 from typing import Any, ParamSpec, TypeVar
 
 import streamlit as st
+from streamlit.errors import (
+    StreamlitDuplicateElementId,
+    StreamlitDuplicateElementKey,
+)
+
+from st_rsuite import _current
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -255,7 +261,11 @@ def settable(
                         bound = signature.bind(*args, **kwargs)
                         bound.apply_defaults()
                         _give_way(str(key), func, bound, param, data_keys)
-            return func(*args, **kwargs)
+            token = _current.data_keys.set(data_keys)
+            try:
+                return func(*args, **kwargs)
+            finally:
+                _current.data_keys.reset(token)
 
         return wrapper
 
@@ -287,44 +297,69 @@ def _without_set_values(key: str, callback: Callable[..., Any]) -> Callable[...,
 
 
 def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
-    """Pass the last ``set_value`` of a component on to its frontend."""
+    """Pass the value a component has in Python on to its frontend, and the last
+    ``set_value``."""
+
+    def with_key(**kwargs: Any) -> Any:
+        key = str(kwargs["key"])
+        request = _sent_request(key)
+        extra = {
+            "setValue": request
+            and {
+                name: request[name]
+                for name in ("id", "confirmed", "show", "state", "data")
+            },
+            "current": _current.current(key, kwargs["default"], request),
+        }
+        kwargs["data"] = {
+            **kwargs["data"],
+            **{name: value for name, value in extra.items() if value is not None},
+        }
+        noting = _current.noting(key, kwargs["default"])
+        for name, value in kwargs.items():
+            if name.startswith("on_") and callable(value):
+                kwargs[name] = noting(_without_set_values(key, value))
+        return render(**kwargs)
 
     def wrapper(**kwargs: Any) -> Any:
         if _checking.get():
             raise _Checked(kwargs["default"], kwargs["data"])
-        if kwargs.get("key") is None:
-            return render(**kwargs)
-        key = str(kwargs["key"])
-        for name, value in kwargs.items():
-            if name.startswith("on_") and callable(value):
-                kwargs[name] = _without_set_values(key, value)
-        request = _requests().get(key)
-        if request is None:
-            return render(**kwargs)
-        if "value" in request:
-            _requests().pop(key)
-            raise ValueError(
-                f"set_value() does not support the component with key {key!r}"
-            )
-        if key not in st.session_state:
-            # Streamlit dropped the state, so the component starts over.
-            _requests().pop(key)
-            return render(**kwargs)
-        if not request["confirmed"]:
-            state, seen = _browser_state(key)
-            if seen == request["id"]:
-                request["confirmed"] = True
-            elif state != request["state"]:
-                # The browser has not shown it yet: it may not have had the time,
-                # or the component is in a closed popover or an unsent form.
-                st.session_state[key] = copy.deepcopy(request["state"])
-        kwargs["data"] = {
-            **kwargs["data"],
-            "setValue": {
-                name: request[name]
-                for name in ("id", "confirmed", "show", "state", "data")
-            },
-        }
+        if kwargs.get("key") is not None:
+            return with_key(**kwargs)
+        if _current.data_keys.get():
+            key = _current.key_without_one(kwargs["default"], kwargs["data"])
+            if key is not None:
+                try:
+                    return with_key(**{**kwargs, "key": key})
+                except StreamlitDuplicateElementKey:
+                    # The app knows nothing of this key.
+                    raise StreamlitDuplicateElementId("bidi_component") from None
         return render(**kwargs)
 
     return wrapper
+
+
+def _sent_request(key: str) -> dict[str, Any] | None:
+    """The last ``set_value`` of this component, brought up to date."""
+    request = _requests().get(key)
+    if request is None:
+        return None
+    if "value" in request:
+        _requests().pop(key)
+        raise ValueError(f"set_value() does not support the component with key {key!r}")
+    if key not in st.session_state:
+        # Streamlit dropped the state, so the component starts over.
+        _requests().pop(key)
+        return None
+    state, seen = _browser_state(key)
+    if seen == request["id"]:
+        # No callback runs when the browser confirms what Python already has.
+        _current.sent_back(key, state)
+    if not request["confirmed"]:
+        if seen == request["id"]:
+            request["confirmed"] = True
+        elif state != request["state"]:
+            # The browser has not shown it yet: it may not have had the time, or
+            # the component is in a closed popover or an unsent form.
+            st.session_state[key] = copy.deepcopy(request["state"])
+    return request

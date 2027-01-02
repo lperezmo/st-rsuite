@@ -130,3 +130,75 @@ test("value= is shown when a new request comes without its data", () => {
   expect(view.shown()).toBe("start");
   expect(view.sent).toEqual([]);
 });
+
+const current = (value: string | null) => ({
+  id: `state-${++ids}`,
+  state: { selected_value: value },
+  names: { selected_value: "value" },
+});
+
+test("a remount shows the value in Python, and value= from its next change", () => {
+  const view = mount({ current: current("python") });
+  expect(view.shown()).toBe("python");
+  expect(view.sent).toEqual([]);
+  view.pick();
+  // The same as on screen before the pick, so only the change tells.
+  view.show({ value: "python", current: current("picked") });
+  expect(view.shown()).toBe("python");
+});
+
+test("an empty value in Python is a value", () => {
+  expect(mount({ current: current(null) }).shown()).toBe("");
+});
+
+test("a remount shows what Python does not have yet", () => {
+  const before = current("python");
+  const view = mount({ current: before });
+  view.pick();
+  view.unmount();
+  const again = mount({ current: before });
+  expect(again.shown()).toBe("picked");
+  expect(again.sent).toEqual([]);
+  // Python went on since, whatever it has now.
+  again.show({ current: current("other") });
+  expect(again.shown()).toBe("other");
+  again.pick();
+  again.show({ current: current("late") });
+  expect(again.shown()).toBe("picked");
+  again.unmount();
+  expect(mount({ current: current("python") }).shown()).toBe("python");
+});
+
+test("a set value is shown over what was there, and confirmed with later picks", () => {
+  const view = mount({ current: current("python") });
+  view.pick();
+  const setValue = request("set");
+  const now = current("set");
+  view.show({ setValue, current: now });
+  expect(view.shown()).toBe("set");
+  view.sent.length = 0;
+  view.pick();
+  view.unmount();
+  const again = mount({ setValue, current: now });
+  expect(again.shown()).toBe("picked");
+  expect(again.sent).toEqual([
+    ["selected_value", "picked"],
+    ["set_value_id", setValue.id],
+  ]);
+});
+
+test("a value the app no longer takes is replaced without a state", () => {
+  const setValue = { ...request("set"), confirmed: true };
+  const view = mount({ setValue, current: current("set") });
+  expect(view.shown()).toBe("set");
+  const gone = { ...setValue, show: "gone", data: null };
+  const now = { ...current("set"), state: {} };
+  view.show({ setValue: gone, current: now });
+  expect(view.shown()).toBe("start");
+  view.unmount();
+  const again = mount({ setValue: gone, current: now });
+  expect(again.shown()).toBe("start");
+  again.pick();
+  again.unmount();
+  expect(mount({ setValue: gone, current: now }).shown()).toBe("picked");
+});
