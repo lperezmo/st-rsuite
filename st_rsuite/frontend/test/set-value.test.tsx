@@ -130,3 +130,83 @@ test("value= is shown when a new request comes without its data", () => {
   expect(view.shown()).toBe("start");
   expect(view.sent).toEqual([]);
 });
+
+test("what did not change stays the same object", () => {
+  const seen: unknown[] = [];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  roots.add(root);
+  for (const [label, id] of [
+    ["a", 1],
+    ["a", 2],
+    ["b", 3],
+  ])
+    act(() =>
+      root.render(
+        <SetValue data={{ items: [{ label }], id }} setStateValue={() => {}}>
+          {(data) => {
+            seen[data.id as number] = data.items;
+            return null;
+          }}
+        </SetValue>,
+      ),
+    );
+  expect(seen[2]).toBe(seen[1]);
+  expect(seen[3]).toEqual([{ label: "b" }]);
+});
+
+const current = (value: string | null) => ({
+  id: `state-${++ids}`,
+  state: { selected_value: value },
+  names: { selected_value: "value" },
+});
+
+test("a remount shows the value in Python, and value= from its next change", () => {
+  const view = mount({ current: current("python") });
+  expect(view.shown()).toBe("python");
+  expect(view.sent).toEqual([]);
+  view.pick();
+  // The same as on screen before the pick, so only the change tells.
+  view.show({ value: "python", current: current("picked") });
+  expect(view.shown()).toBe("python");
+});
+
+test("an empty value in Python is a value", () => {
+  expect(mount({ current: current(null) }).shown()).toBe("");
+});
+
+test("a remount shows what Python does not have yet", () => {
+  const before = current("python");
+  const view = mount({ current: before });
+  view.pick();
+  view.unmount();
+  const again = mount({ current: before });
+  expect(again.shown()).toBe("picked");
+  expect(again.sent).toEqual([]);
+  // Python went on since, whatever it has now.
+  again.show({ current: current("other") });
+  expect(again.shown()).toBe("other");
+  again.pick();
+  again.show({ current: current("late") });
+  expect(again.shown()).toBe("picked");
+  again.unmount();
+  expect(mount({ current: current("python") }).shown()).toBe("python");
+});
+
+test("a set value is shown over what was there, and confirmed with later picks", () => {
+  const view = mount({ current: current("python") });
+  view.pick();
+  const setValue = request("set");
+  const now = current("set");
+  view.show({ setValue, current: now });
+  expect(view.shown()).toBe("set");
+  view.sent.length = 0;
+  view.pick();
+  view.unmount();
+  const again = mount({ setValue, current: now });
+  expect(again.shown()).toBe("picked");
+  expect(again.sent).toEqual([
+    ["selected_value", "picked"],
+    ["set_value_id", setValue.id],
+  ]);
+});
