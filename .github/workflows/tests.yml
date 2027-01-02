@@ -182,10 +182,10 @@ jobs:
             uv pip install -U streamlit
           fi
       # No --with-deps: the runner image already has every library Chromium
-      # needs, so apt only added fonts no test looks at, and one slow mirror
-      # once held this step for 7 minutes. If an image ever drops a library,
-      # the browser fails to launch and the job goes red. --only-shell skips
-      # the full Chromium: headless runs use the headless shell.
+      # needs, so apt only refreshed libpango and added fonts no test looks at,
+      # and one slow mirror once held this step for 7 minutes. If an image ever
+      # drops a library, the browser fails to launch and the job goes red.
+      # --only-shell skips the full Chromium: headless runs use the shell.
       - run: uv run --no-sync playwright install --only-shell chromium
       - run: uv run --no-sync python -c "import streamlit; print('streamlit', streamlit.__version__)"
       # Selected by marker, never by filename. Enumerating files here once
@@ -200,8 +200,9 @@ jobs:
       # and a pure-logic failure read as a browser flake.
       #
       # One worker per core. loadfile keeps a file's tests on one worker, in
-      # order, so each file starts its own Streamlit server once.
-      - run: uv run --no-sync pytest test/ -m browser -v -n 4 --dist loadfile
+      # order, so each file starts its own Streamlit server once. -rs names the
+      # skipped tests, and --durations shows if the workers slow each other.
+      - run: uv run --no-sync pytest test/ -m browser -v -rs --durations=15 -n 4 --dist loadfile
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:

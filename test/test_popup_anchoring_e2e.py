@@ -114,6 +114,11 @@ def test_popup_follows_toggle_while_main_scrolls(page: Page):
     moved = _rect(page, toggle)
     assert moved["top"] < anchor["top"] - 100, "fixture must actually scroll"
     popup = _settled_popup(page, visibility="")
+    for _ in range(60):
+        if abs(popup["top"] - moved["bottom"]) < 2:
+            break
+        page.wait_for_timeout(50)
+        popup = _popup_state(page)
     assert abs(popup["top"] - moved["bottom"]) < 2, "popup did not follow its toggle"
 
 

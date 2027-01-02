@@ -89,8 +89,11 @@ def test_a_value_refused_while_out_of_sight_does_not_come_back(page: Page):
     popover.click()
     expect(_tile(page, "limited", "one")).to_be_checked()
     page.keyboard.press("Escape")
-    page.wait_for_timeout(500)
-    if page.locator(".st-key-limited input").count():
+    # Give a slow unmount time: skipping here is green, so it must not be how
+    # a busy runner reports itself.
+    try:
+        expect(page.locator(".st-key-limited input")).to_have_count(0, timeout=5000)
+    except AssertionError:
         pytest.skip("this Streamlit keeps a closed popover mounted")
     # Nothing on screen can confirm it.
     page.get_by_role("button", name="set limited").click()

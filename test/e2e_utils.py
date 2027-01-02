@@ -44,6 +44,9 @@ class AsyncSubprocess:
             text=True,
         )
 
+    def is_running(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
     def stop(self) -> str | None:
         stdout = None
         if self._stdout_file is not None:
@@ -100,6 +103,10 @@ class StreamlitRunner:
         deadline = time.time() + timeout
         health = self.server_url + "/_stcore/health"
         while time.time() < deadline:
+            # A server that lost its port to another test process has exited,
+            # and the health check would be answered by that other server.
+            if self._process is None or not self._process.is_running():
+                return False
             with contextlib.suppress(requests.RequestException):
                 if requests.get(health, timeout=2).text == "ok":
                     return True
