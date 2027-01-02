@@ -350,6 +350,37 @@ def test_a_set_value_survives_an_error_that_is_not_about_it(state, load):
     assert calls[-1]["data"]["setValue"]["data"] == {"activeIndex": 2}
 
 
+def test_a_value_refused_in_the_run_that_confirms_it_does_not_come_back(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    for limit in (100, 50, 49):
+        assert render(key="c", value=min(limit, 60), max_value=limit) == min(80, limit)
+        _remount(state, calls[-1])
+    assert render(key="c", value=49) == 49
+
+
+def test_components_do_not_keep_each_other_running(state, limited):
+    """Limits that move in every run, and refuse a value in every other one."""
+    render, calls = limited
+    set_value("a", 90)
+    set_value("b", 90)
+    for number in range(100):
+        before = len(calls)
+        for key, limit in (("a", 90 - number // 2), ("b", 91 - (number + 1) // 2)):
+            render(key=key, value=limit, max_value=limit)
+        requests = [
+            (call["key"], call["data"]["setValue"])
+            for call in calls[before:]
+            if not call["data"]["setValue"]["confirmed"]
+        ]
+        if number > 2 and not requests:
+            break
+        # Each confirmation brings about the next run.
+        for key, request in requests:
+            state[key] = {**request["state"], "set_value_id": request["id"]}
+    assert number < 20
+
+
 def test_the_value_it_gave_way_to_can_be_refused_too(state, limited):
     render, calls = limited
     set_value("c", 80)
@@ -412,7 +443,7 @@ def test_value_changing_in_every_run_settles(state, limited, limits_move):
             if state["c"]["selected_value"] != before:
                 calls[-1]["on_selected_value_change"]()
         run(number)
-    assert len(confirmed) <= 3
+    assert len(confirmed) <= _set_value._MOST_TURNS + 2
     assert calls[-1]["data"]["setValue"]["confirmed"] is True
     assert changes == []
     _pick(state, 5, calls[-1]["data"]["setValue"]["id"])
@@ -440,12 +471,14 @@ def test_late_confirmations_are_not_the_user(state, limited):
     render, calls = limited
     changes = []
     sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
-    for call in sent[1:]:
+    for call in [*sent[1:], calls[-1]]:
         _remount(state, call)
         calls[-1]["on_selected_value_change"]()
         render(value=10, max_value=15, **kwargs)
     assert changes == []
-    _pick(state, 5, sent[-1]["data"]["setValue"]["id"])
+    # Nor do they bring their values back.
+    assert render(value=10, **kwargs) == 10
+    _pick(state, 5, calls[-1]["data"]["setValue"]["id"])
     calls[-1]["on_selected_value_change"]()
     assert render(value=10, max_value=15, **kwargs) == 5
     assert changes == [1]
