@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from st_rsuite import radio_tile, set_value
+from st_rsuite import carousel, radio_tile, set_value
 from st_rsuite._set_value import settable
 from st_rsuite.radio_tile import _component as tiles
 
@@ -65,6 +65,7 @@ def count_limited():
 if st.button("set limited"):
     set_value("limited", "three")
     set_value("limited-sent", "three")
+    set_value("limited-shown", "three")
 fewer = st.checkbox("fewer")
 with st.popover("open limited"):
     limited = limited_tile(
@@ -84,3 +85,17 @@ with st.form("limited form"):
     )
     st.form_submit_button("submit limited")
 st.html(f"<pre data-testid='limited-form'>sent={limited_sent}</pre>")
+
+limited_shown = limited_tile(
+    value="one", options=OPTIONS[:2] if fewer else OPTIONS, key="limited-shown"
+)
+st.html(f"<pre data-testid='limited-shown'>shown={limited_shown}</pre>")
+
+# Last, since the error ends the run.
+if st.button("set slide"):
+    set_value("slides", 2)
+slides = [{"content": name} for name in ("a", "b", "c")]
+if st.checkbox("broken"):
+    slides.append({"src": 5})
+slide = carousel(slides, autoplay=False, key="slides")
+st.html(f"<pre data-testid='slides'>slide={slide}</pre>")

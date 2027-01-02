@@ -1,4 +1,4 @@
-import { FC, useCallback, useId } from "react";
+import { FC, useCallback, useId, useMemo, useRef } from "react";
 import { FrontendRendererArgs } from "@streamlit/component-v2-lib";
 import { TagPicker as RsuiteTagPicker } from "rsuite";
 import { useSyncedValue, keyOfList } from "../shared/useSyncedValue";
@@ -76,6 +76,19 @@ const TagPickerComponent: FC<Props> = ({ data, setStateValue }) => {
     () => value || [],
   );
 
+  // RSuite shows no tag without an item, and forgets the tags the user created
+  // when the component is mounted again or the items change.
+  const latest = useRef(selected);
+  latest.current = selected;
+  const known = useMemo(() => {
+    const given = new Set(items.map((item) => item.value));
+    const all = new Set([...(value || []), ...latest.current]);
+    const created = creatable ? [...all].filter((v) => !given.has(v)) : [];
+    return created.length
+      ? [...items, ...created.map((v) => ({ value: v, label: v }))]
+      : items;
+  }, [items, value, creatable]);
+
   const handleChange = useCallback(
     (newValues: string[] | null) => {
       const vals = (newValues || []).map(String);
@@ -90,7 +103,7 @@ const TagPickerComponent: FC<Props> = ({ data, setStateValue }) => {
       <FieldLabel htmlFor={fieldId} label={label} help={help} />
       <RsuiteTagPicker
         id={fieldId}
-        data={items}
+        data={known}
         value={selected}
         onChange={handleChange}
         groupBy={groupBy ?? undefined}

@@ -292,21 +292,133 @@ def test_a_value_refused_before_it_was_confirmed_does_not_come_back(state, limit
     assert changes == [1]
 
 
-@pytest.mark.parametrize("picked", [80, 30])
-def test_a_confirmed_value_that_is_refused_is_like_one_the_user_selected(
-    state, limited, picked
+@pytest.mark.parametrize("runs_before", [0, 1])
+def test_a_confirmed_value_that_is_refused_does_not_come_back(
+    state, limited, runs_before
+):
+    render, calls = limited
+    changes = []
+    kwargs = {"key": "c", "value": 10, "on_change": lambda: changes.append(1)}
+    set_value("c", 80)
+    render(**kwargs)
+    # Arrives with the run that also lowers the limit, or before it.
+    _remount(state, calls[-1])
+    for _ in range(runs_before):
+        assert render(**kwargs) == 80
+    assert render(max_value=50, **kwargs) == 10
+    request = calls[-1]["data"]["setValue"]
+    assert request["confirmed"] is False
+    assert request["data"] == {"value": 10}
+    # The browser has not confirmed it yet, and still has the refused value.
+    _remount(state, calls[0])
+    assert render(**kwargs) == 10
+    _remount(state, calls[-1])
+    calls[-1]["on_selected_value_change"]()
+    assert render(**kwargs) == 10
+    assert changes == []
+    # It may also take over from a value= that took over.
+    assert render(key="c", value=3, max_value=5) == 3
+    _remount(state, calls[-1])
+    assert render(key="c", value=3) == 3
+
+
+def test_what_the_user_selected_stays_when_the_set_value_is_refused(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    render(key="c", value=10)
+    sent = calls[-1]["data"]["setValue"]
+    _pick(state, 30, sent["id"])
+    assert render(key="c", value=10, max_value=50) == 30
+    request = calls[-1]["data"]["setValue"]
+    # The same request, so the browser leaves what is on screen alone.
+    assert (request["id"], request["show"]) == (sent["id"], sent["show"])
+    assert (request["confirmed"], request["data"]) == (True, None)
+    assert state["c"] == {"selected_value": 30, "set_value_id": sent["id"]}
+    assert render(key="c", value=10) == 30
+
+
+def test_a_set_value_survives_an_error_that_is_not_about_it(state, load):
+    render, calls = load("carousel")
+    slides = [{"content": name} for name in "abc"]
+    set_value("c", 2)
+    render(slides, key="c")
+    _remount(state, calls[-1])
+    assert render(slides, key="c") == 2
+    with pytest.raises(TypeError):
+        render([*slides, {"src": 5}], key="c")
+    assert render(slides, key="c") == 2
+    assert calls[-1]["data"]["setValue"]["data"] == {"activeIndex": 2}
+
+
+def test_a_value_refused_in_the_run_that_confirms_it_does_not_come_back(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    for limit in (100, 50, 49):
+        assert render(key="c", value=min(limit, 60), max_value=limit) == min(80, limit)
+        _remount(state, calls[-1])
+    assert render(key="c", value=49) == 49
+
+
+def test_a_value_refused_time_after_time_does_not_come_back(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    for limit in (80, 70, 60, 50, 40, 30, 20, 10):
+        render(key="c", value=limit, max_value=limit)
+        _remount(state, calls[-1])
+        assert render(key="c", value=limit, max_value=limit) == limit
+    assert render(key="c", value=10) == 10
+
+
+def test_a_value_refused_time_after_time_out_of_sight_does_not_come_back(
+    state, limited
 ):
     render, calls = limited
     set_value("c", 80)
     render(key="c", value=10)
-    seen = calls[-1]["data"]["setValue"]["id"]
-    # Arrives with the run that also lowers the limit.
-    _pick(state, picked, seen)
-    expected = 30 if picked == 30 else 10
-    assert render(key="c", value=10, max_value=50) == expected
-    request = calls[-1]["data"]["setValue"]
-    assert (request["id"], request["confirmed"], request["data"]) == (seen, True, None)
-    assert state["c"] == {"selected_value": picked, "set_value_id": seen}
+    render(key="c", value=45, max_value=50)
+    late = calls[-1]
+    render(key="c", value=40, max_value=42)
+    _remount(state, late)
+    for limit in range(35, 10, -3):
+        assert render(key="c", value=limit, max_value=limit) == limit
+    _remount(state, calls[-1])
+    assert render(key="c", value=limit) == limit
+
+
+def test_setting_and_refusing_a_value_by_turns_ends(state, limited):
+    render, calls = limited
+    for number in range(100):
+        if number % 2 == 0:
+            set_value("c", 80)
+        render(key="c", value=10, max_value=50 if number % 2 else 100)
+        request = calls[-1]["data"]["setValue"]
+        if request["confirmed"]:
+            break
+        # Each confirmation brings about the next run.
+        _remount(state, calls[-1])
+    assert number < 20
+
+
+def test_components_do_not_keep_each_other_running(state, limited):
+    """Limits that move in every run, and refuse a value in every other one."""
+    render, calls = limited
+    set_value("a", 90)
+    set_value("b", 90)
+    for number in range(100):
+        before = len(calls)
+        for key, limit in (("a", 90 - number // 2), ("b", 91 - (number + 1) // 2)):
+            render(key=key, value=limit, max_value=limit)
+        requests = [
+            (call["key"], call["data"]["setValue"])
+            for call in calls[before:]
+            if not call["data"]["setValue"]["confirmed"]
+        ]
+        if number > 2 and not requests:
+            break
+        # Each confirmation brings about the next run.
+        for key, request in requests:
+            state[key] = {**request["state"], "set_value_id": request["id"]}
+    assert number < 20
 
 
 def test_the_value_it_gave_way_to_can_be_refused_too(state, limited):
@@ -371,7 +483,12 @@ def test_value_changing_in_every_run_settles(state, limited, limits_move):
             if state["c"]["selected_value"] != before:
                 calls[-1]["on_selected_value_change"]()
         run(number)
-    assert len(confirmed) <= 3
+    assert len(confirmed) <= _set_value._MOST_TURNS + 2
+    if limits_move:
+        # Without its data, a new request has the browser show value=.
+        last = [call["data"]["setValue"] for call in calls]
+        dropped = next(n for n, sent in enumerate(last) if sent["data"] is None)
+        assert last[dropped]["show"] != last[dropped - 1]["show"]
     assert calls[-1]["data"]["setValue"]["confirmed"] is True
     assert changes == []
     _pick(state, 5, calls[-1]["data"]["setValue"]["id"])
@@ -399,12 +516,14 @@ def test_late_confirmations_are_not_the_user(state, limited):
     render, calls = limited
     changes = []
     sent, kwargs = _refused_before_its_confirmation(state, render, calls, changes)
-    for call in sent[1:]:
+    for call in [*sent[1:], calls[-1]]:
         _remount(state, call)
         calls[-1]["on_selected_value_change"]()
         render(value=10, max_value=15, **kwargs)
     assert changes == []
-    _pick(state, 5, sent[-1]["data"]["setValue"]["id"])
+    # Nor do they bring their values back.
+    assert render(value=10, **kwargs) == 10
+    _pick(state, 5, calls[-1]["data"]["setValue"]["id"])
     calls[-1]["on_selected_value_change"]()
     assert render(value=10, max_value=15, **kwargs) == 5
     assert changes == [1]
