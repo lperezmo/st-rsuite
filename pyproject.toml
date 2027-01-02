@@ -39,6 +39,7 @@ dev = [
     "pytest>=8",
     "playwright>=1.49",
     "pytest-playwright>=0.6",
+    "pytest-xdist>=3.8",
     "requests>=2.32",
     "build>=1.2",
     # Pinned to the 0.16 line because the lint config relies on that
