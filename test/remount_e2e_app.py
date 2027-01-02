@@ -66,6 +66,9 @@ def echo(testid):
 
 
 st.button("rerun")
+if st.button("clear"):
+    st.session_state.clear()
+    st.session_state.update(runs=0, changes=0)
 if st.button("set three"):
     st_rsuite.set_value("it", "three")
 st.session_state.pop("value", None)

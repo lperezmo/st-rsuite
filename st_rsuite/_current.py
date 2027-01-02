@@ -21,6 +21,7 @@ from contextvars import ContextVar
 from typing import Any
 
 import streamlit as st
+from streamlit.runtime.scriptrunner import get_script_run_ctx
 
 # Streamlit leaves keys with this prefix out when an app loops over
 # st.session_state, and drops them with the session.
@@ -29,6 +30,12 @@ _SENT_KEY = f"{_PREFIX}CURRENT"
 
 # What is kept about components that are gone.
 _MOST_SENT = 1000
+
+# What the browser last sent, as a digest, by session and component. It sends that
+# again in every run, also after the app cleared its session state or wrote
+# another value there. So this cannot be kept in the session state.
+_last_sent_back: dict[tuple[str, str], str] = {}
+_MOST_SENT_BACK = 10_000
 
 # Streamlit 1.51 tells components without a key apart by where they are only,
 # later versions also by everything they are given.
@@ -53,10 +60,9 @@ def key_without_one(default: Mapping[str, Any], data: Mapping[str, Any]) -> str 
     except (AttributeError, ImportError):
         return None
     given = [data.get("kind")] if _ONLY_PLACE_COUNTS else [default, data]
-    text = json.dumps([place, given], sort_keys=True, default=repr)
     # Streamlit leaves components without a key out when an app loops over
     # st.session_state, and knows them by this ending.
-    return f"{_PREFIX}{hashlib.sha256(text.encode()).hexdigest()}-None"
+    return f"{_PREFIX}{_digest([place, given])}-None"
 
 
 def _state(key: str, default: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -64,6 +70,16 @@ def _state(key: str, default: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(state, Mapping):
         return None
     return {name: copy.deepcopy(state.get(name, default[name])) for name in default}
+
+
+def _session_and(key: str) -> tuple[str, str]:
+    ctx = get_script_run_ctx(suppress_warning=True)
+    return ("" if ctx is None else ctx.session_id, key)
+
+
+def _digest(given: Any) -> str:
+    text = json.dumps(given, sort_keys=True, default=repr)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _save(key: str, sent: Mapping[str, Any]) -> None:
@@ -102,6 +118,8 @@ def current(
             "state": {} if refused else state,
             "now": state,
             "show": show,
+            # Not something the user selects after this.
+            "old": _last_sent_back.get(_session_and(key)),
         }
         _save(key, sent)
     return {
@@ -111,16 +129,39 @@ def current(
     }
 
 
-def from_browser(
-    key: str, default: Mapping[str, Any], callback: Callable[..., Any]
-) -> Callable[..., Any]:
-    """Note what the browser changed, before ``callback`` can change it too."""
+def noting(
+    key: str, default: Mapping[str, Any]
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Have a component's callbacks note what the browser changed first.
 
-    @functools.wraps(callback)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        sent = st.session_state.get(_SENT_KEY, {}).get(key)
-        if sent is not None:
-            _save(key, {**sent, "now": _state(key, default)})
-        return callback(*args, **kwargs)
+    Once, since after the first one a callback of the app may have changed it
+    too. Like ``single_fire``, this relies on new callbacks in every run.
+    """
+    noted = False
 
-    return wrapper
+    def decorate(callback: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(callback)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            nonlocal noted
+            if not noted:
+                noted = True
+                _note(key, default)
+            return callback(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
+def _note(key: str, default: Mapping[str, Any]) -> None:
+    """Note that what the component is now comes from the user."""
+    state = _state(key, default)
+    digest = _digest(state)
+    session_and_key = _session_and(key)
+    _last_sent_back.pop(session_and_key, None)
+    _last_sent_back[session_and_key] = digest
+    if len(_last_sent_back) > _MOST_SENT_BACK:
+        _last_sent_back.pop(next(iter(_last_sent_back)), None)
+    sent = st.session_state.get(_SENT_KEY, {}).get(key)
+    if sent is not None and sent["old"] != digest:
+        _save(key, {**sent, "now": state, "old": None})

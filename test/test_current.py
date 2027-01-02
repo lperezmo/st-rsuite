@@ -23,6 +23,7 @@ TIME = dt.time(9, 30)
 def state(monkeypatch):
     values: dict[str, Any] = {}
     monkeypatch.setattr(st, "session_state", values)
+    monkeypatch.setattr(_current, "_last_sent_back", {})
     return values
 
 
@@ -123,14 +124,77 @@ def test_the_id_is_new_when_something_else_changes_the_value(state, load):
     # Streamlit dropped the state, since the component was not in the last run.
     del state["c"]
     run()
-    # The same value as before, but what the user selected no longer counts.
-    set_value("c", "a")
-    run()
     _pick(state, calls[-1], "b")
     state["c"] = {"selected_value": None}
     run(on_change=undo)
     _pick(state, calls[-1], "b")
     run()
+    # The same value as before, but what the user selected no longer counts.
+    set_value("c", "a")
+    run()
+
+
+@pytest.mark.parametrize("how", ["clear", "del", "write"])
+def test_what_the_browser_sends_again_is_not_a_new_pick(state, load, how):
+    render, calls = load("select_picker")
+
+    def run():
+        value = render(ITEMS, value="a", key="c")
+        return value, calls[-1]["data"]["current"]
+
+    run()
+    _pick(state, calls[-1], "b")
+    run()
+    if how == "clear":
+        state.clear()
+    elif how == "del":
+        del state["c"]
+    else:
+        state["c"] = {"selected_value": "a"}
+    assert run()[0] == "a"
+    # The browser still has it, under an id that is gone.
+    _pick(state, calls[-1], "b")
+    value, current = run()
+    assert (value, current["state"]) == ("b", {"selected_value": "b"})
+    _pick(state, calls[-1], "a")
+    value, after = run()
+    assert (value, after) == ("a", current)
+
+
+def test_a_set_value_the_browser_did_not_confirm_keeps_its_id(state, load):
+    render, calls = load("select_picker")
+    render(ITEMS, value="a", key="c")
+    _pick(state, calls[-1], "b")
+    render(ITEMS, value="a", key="c")
+    set_value("c", "a")
+    sent = []
+    for _ in range(3):
+        assert render(ITEMS, value="a", key="c") == "a"
+        sent.append(calls[-1]["data"]["current"])
+        # Unsent in a form, so the browser sends what it had.
+        _pick(state, calls[-1], "b")
+    assert sent[0] == sent[1] == sent[2]
+    request = calls[-1]["data"]["setValue"]
+    state["c"] = {"selected_value": "b", "set_value_id": request["id"]}
+    calls[-1]["on_selected_value_change"]()
+    assert render(ITEMS, value="a", key="c") == "b"
+
+
+def test_a_range_the_app_undoes(state, load):
+    render, calls = load("date_range_picker")
+    first = {"start_date": "2026-03-09", "end_date": "2026-03-09"}
+
+    def run():
+        render(value=(DAY, DAY), key="c", on_change=lambda: state.update(c=first))
+        return calls[-1]["data"]["current"]
+
+    before = run()
+    state["c"] = {"start_date": "2026-03-10", "end_date": "2026-03-11"}
+    calls[-1]["on_start_date_change"]()
+    calls[-1]["on_end_date_change"]()
+    after = run()
+    assert after["state"] == first
+    assert after["id"] != before["id"]
 
 
 def test_a_value_the_component_no_longer_takes_is_not_sent(state):

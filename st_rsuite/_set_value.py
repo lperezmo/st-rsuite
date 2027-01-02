@@ -315,11 +315,10 @@ def with_set_value(render: Callable[..., Any]) -> Callable[..., Any]:
             **kwargs["data"],
             **{name: value for name, value in extra.items() if value is not None},
         }
+        noting = _current.noting(key, kwargs["default"])
         for name, value in kwargs.items():
             if name.startswith("on_") and callable(value):
-                kwargs[name] = _current.from_browser(
-                    key, kwargs["default"], _without_set_values(key, value)
-                )
+                kwargs[name] = noting(_without_set_values(key, value))
         return render(**kwargs)
 
     def wrapper(**kwargs: Any) -> Any:

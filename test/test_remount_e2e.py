@@ -254,6 +254,40 @@ def test_a_pick_the_app_undoes(page: Page, streamlit_app: StreamlitRunner):
     _shows(page, ([True, False, False], "value=one changes=1"))
 
 
+def test_a_cleared_session_state(page: Page, streamlit_app: StreamlitRunner):
+    _open(page, streamlit_app, "popover")
+    _pick_and_wait(page)
+    _close_popover(page)
+    _button(page, "clear").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=one changes=0")
+    # The browser still has the value, and sends it with the next run.
+    _button(page, "rerun").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=two changes=1")
+    _open_popover(page)
+    _shows(page, ([False, True, False], "value=two changes=1"))
+
+
+def test_an_unsent_pick_after_set_value(page: Page, streamlit_app: StreamlitRunner):
+    _open(page, streamlit_app, "popover form")
+    _pick(page)
+    _close_popover(page)
+    _button(page, "submit").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=two changes=1")
+    _button(page, "set three").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=three changes=1")
+    _open_popover(page)
+    expect(_inputs(page).nth(2)).to_be_checked()
+    _inputs(page).nth(0).evaluate("input => input.click()")
+    _close_popover(page)
+    _button(page, "rerun").click()
+    page.wait_for_timeout(500)
+    _open_popover(page)
+    _shows(page, ([True, False, False], "value=three changes=1"))
+    _close_popover(page)
+    _button(page, "submit").click()
+    expect(page.get_by_test_id("echo")).to_have_text("value=one changes=2")
+
+
 def test_twins_without_a_key_keep_apart(page: Page, streamlit_app: StreamlitRunner):
     _open(page, streamlit_app, "twins")
     main = page.get_by_test_id("stMain").locator(".react-root").first
