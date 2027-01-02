@@ -109,3 +109,24 @@ test("a component on screen gives way to value= without an edit", () => {
   expect(view.shown()).toBe("start");
   expect(view.sent).toEqual(confirmation(setValue) as never);
 });
+
+test("what the user picked stays when the set value no longer counts", () => {
+  const setValue = { ...request("set"), confirmed: true };
+  const view = mount({ setValue });
+  view.pick();
+  const gone = { ...setValue, data: null };
+  view.show({ setValue: gone });
+  view.show({ setValue: gone });
+  expect(view.shown()).toBe("picked");
+  expect(view.sent).toEqual([["selected_value", "picked"]]);
+  view.show({ value: "changed", setValue: gone });
+  expect(view.shown()).toBe("changed");
+});
+
+test("value= is shown when a new request comes without its data", () => {
+  const setValue = { ...request("set"), confirmed: true };
+  const view = mount({ setValue });
+  view.show({ setValue: { ...setValue, show: "another", data: null } });
+  expect(view.shown()).toBe("start");
+  expect(view.sent).toEqual([]);
+});

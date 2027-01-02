@@ -159,22 +159,34 @@ def _give_way(
     For example after its limits changed.
     """
     request = _requests()[key]
-    _, seen = _browser_state(key)
+    # Raises when the component takes ``value=`` no more than the set value. Then
+    # something else is wrong, and the set value still counts once that is fixed.
+    given = _check(func, bound)
+    current, seen = _browser_state(key)
     issued = request.get("issued", {})
-    if (
-        request["confirmed"]
-        or seen in (request["id"], *issued)
-        or key not in st.session_state
-    ):
-        # From the confirmation on it is like a value the user selected.
+    confirmed = request["confirmed"] or seen == request["id"]
+    if confirmed and current != request["state"]:
+        # The user went on from it, so what is on screen stays.
         request["data"] = None
-        if not request["confirmed"] and seen != request["id"]:
+        return
+    if (
+        key not in st.session_state
+        or (seen in issued and seen != request["id"])
+        # Refused in the very run its confirmation brought about. Another id
+        # would bring about the next one, and so on.
+        or (issued and confirmed and not request["confirmed"])
+    ):
+        request["data"] = None
+        request["show"] = uuid.uuid4().hex
+        if not confirmed:
             # The confirmations of the last ids are still to come.
             request["confirmed"] = request["late"] = True
         return
-    # The browser may still confirm the set value, now or after a remount. A new
-    # id makes that one too late, and has the browser confirm value= instead.
-    given = _check(func, bound)
+    # The browser still has the set value, or may confirm it later, now or after
+    # a remount. A new id makes that one too late, and has the browser confirm
+    # value= instead.
+    if confirmed:
+        issued = {}
     state = copy.deepcopy(dict(given.state))
     if issued and request["state"] == state:
         return

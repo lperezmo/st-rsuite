@@ -19,7 +19,7 @@ type SetValueRequest = {
   show: string;
   /** The component's state in Python. */
   state: Record<string, unknown>;
-  /** The entries of `data` that carry the value; null when it no longer fits. */
+  /** The entries of `data` that carry the value; null when it no longer counts. */
   data: Record<string, unknown> | null;
 };
 
@@ -74,7 +74,15 @@ export function SetValue<
   // Python forgets the request when the app clears its session state, while the
   // browser keeps the value. So does what is shown.
   const last = useRef<SetValueRequest | null>(null);
-  if (data.setValue) last.current = data.setValue as SetValueRequest;
+  if (data.setValue) {
+    const next = data.setValue as SetValueRequest;
+    // The same request without its data: the user went on from the set value
+    // before the component stopped taking it, so what is on screen stays.
+    last.current =
+      !next.data && last.current?.show === next.show
+        ? { ...next, data: last.current.data }
+        : next;
+  }
   const request = last.current;
   const entry = request && look(request, data);
   const shown =

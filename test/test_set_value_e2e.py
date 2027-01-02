@@ -12,7 +12,7 @@ from e2e_utils import StreamlitRunner
 
 pytestmark = pytest.mark.browser
 
-# Older versions keep the content of a closed popover mounted for a while.
+# Older versions mount the content of a closed popover again, out of sight.
 _CLOSED_POPOVER_UNMOUNTS = Version("1.59")
 
 FIXTURE_APP = Path(__file__).parent / "set_value_e2e_app.py"
@@ -96,18 +96,16 @@ def test_a_value_refused_while_out_of_sight_does_not_come_back(page: Page):
     page.keyboard.press("Escape")
     mounted = page.locator(".st-key-limited input")
     if Version(st.__version__) >= _CLOSED_POPOVER_UNMOUNTS:
-        # Never skip here: a slow unmount would drop the test and stay green.
+        # Nothing on the page can confirm it.
         expect(mounted).to_have_count(0)
     else:
+        # The component confirms it out of sight. Nothing may come of that.
         page.wait_for_timeout(500)
-        if mounted.count():
-            pytest.skip("this Streamlit keeps a closed popover mounted")
-    # Nothing on screen can confirm it.
     page.get_by_role("button", name="set limited").click()
     expect(echo).to_have_text("limited=three changes=0")
     page.get_by_text("fewer").click()
     expect(echo).to_have_text("limited=one changes=0")
-    # The component is mounted again, and now it can.
+    # On screen again, where it can be confirmed on every version.
     popover.click()
     expect(_tile(page, "limited", "one")).to_be_checked()
     page.wait_for_timeout(500)
@@ -139,3 +137,49 @@ def test_a_form_does_not_send_a_value_that_was_refused(page: Page):
     _pick(page, "limited-sent", "two")
     page.get_by_role("button", name="submit limited").click()
     expect(echo).to_have_text("sent=two")
+
+
+def test_a_refused_value_on_screen_does_not_come_back(page: Page):
+    echo = page.get_by_test_id("limited-shown")
+    page.get_by_role("button", name="set limited").click()
+    expect(echo).to_have_text("shown=three")
+    expect(_tile(page, "limited-shown", "three")).to_be_checked()
+    # Python has the confirmation by now.
+    page.wait_for_timeout(500)
+    page.get_by_text("fewer").click()
+    expect(echo).to_have_text("shown=one")
+    expect(_tile(page, "limited-shown", "one")).to_be_checked()
+    page.wait_for_timeout(500)
+    page.get_by_text("fewer").click()
+    expect(_tile(page, "limited-shown", "three")).to_be_attached()
+    page.wait_for_timeout(500)
+    expect(echo).to_have_text("shown=one")
+    expect(_tile(page, "limited-shown", "one")).to_be_checked()
+
+
+def test_what_the_user_picked_stays_when_the_set_value_is_refused(page: Page):
+    echo = page.get_by_test_id("limited-shown")
+    page.get_by_role("button", name="set limited").click()
+    expect(_tile(page, "limited-shown", "three")).to_be_checked()
+    _pick(page, "limited-shown", "two")
+    expect(echo).to_have_text("shown=two")
+    page.get_by_text("fewer").click()
+    expect(_tile(page, "limited-shown", "three")).to_have_count(0)
+    page.wait_for_timeout(500)
+    expect(echo).to_have_text("shown=two")
+    expect(_tile(page, "limited-shown", "two")).to_be_checked()
+
+
+def test_a_set_slide_survives_a_run_with_an_error(page: Page):
+    echo = page.get_by_test_id("slides")
+    slides = page.locator(".st-key-slides input")
+    page.get_by_role("button", name="set slide").click()
+    expect(echo).to_have_text("slide=2")
+    expect(slides.nth(2)).to_be_checked()
+    page.wait_for_timeout(500)
+    broken = page.get_by_text("broken", exact=True)
+    broken.click()
+    expect(slides).to_have_count(0)
+    broken.click()
+    expect(echo).to_have_text("slide=2")
+    expect(slides.nth(2)).to_be_checked()
