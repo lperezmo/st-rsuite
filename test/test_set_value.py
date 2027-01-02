@@ -359,6 +359,32 @@ def test_a_value_refused_in_the_run_that_confirms_it_does_not_come_back(state, l
     assert render(key="c", value=49) == 49
 
 
+def test_a_value_refused_time_after_time_does_not_come_back(state, limited):
+    render, calls = limited
+    set_value("c", 80)
+    for limit in (80, 70, 60, 50, 40, 30, 20, 10):
+        render(key="c", value=limit, max_value=limit)
+        _remount(state, calls[-1])
+        assert render(key="c", value=limit, max_value=limit) == limit
+    assert render(key="c", value=10) == 10
+
+
+def test_a_value_refused_time_after_time_out_of_sight_does_not_come_back(
+    state, limited
+):
+    render, calls = limited
+    set_value("c", 80)
+    render(key="c", value=10)
+    render(key="c", value=45, max_value=50)
+    late = calls[-1]
+    render(key="c", value=40, max_value=42)
+    _remount(state, late)
+    for limit in range(35, 10, -3):
+        assert render(key="c", value=limit, max_value=limit) == limit
+    _remount(state, calls[-1])
+    assert render(key="c", value=limit) == limit
+
+
 def test_components_do_not_keep_each_other_running(state, limited):
     """Limits that move in every run, and refuse a value in every other one."""
     render, calls = limited
@@ -444,6 +470,11 @@ def test_value_changing_in_every_run_settles(state, limited, limits_move):
                 calls[-1]["on_selected_value_change"]()
         run(number)
     assert len(confirmed) <= _set_value._MOST_TURNS + 2
+    if limits_move:
+        # Without its data, a new request has the browser show value=.
+        last = [call["data"]["setValue"] for call in calls]
+        dropped = next(n for n, sent in enumerate(last) if sent["data"] is None)
+        assert last[dropped]["show"] != last[dropped - 1]["show"]
     assert calls[-1]["data"]["setValue"]["confirmed"] is True
     assert changes == []
     _pick(state, 5, calls[-1]["data"]["setValue"]["id"])

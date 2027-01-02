@@ -28,9 +28,9 @@ _REQUESTS_KEY = "$$STREAMLIT_INTERNAL_KEY_ST_RSUITE_SET_VALUE"
 # state without the last id is from before that value, and does not count.
 _ID = "set_value_id"
 
-# How often ``value=`` may take over after the browser has answered. Each time
-# brings about a run, which may move the limits again, so without an end an app
-# could rerun forever.
+# How often ``value=`` may take over in runs that follow from each other. Each
+# confirmation brings about a run, which may move the limits again, so without an
+# end an app could rerun forever.
 _MOST_TURNS = 5
 
 _checking: ContextVar[bool] = ContextVar("st_rsuite_checking_set_value", default=False)
@@ -175,8 +175,13 @@ def _give_way(
         # set_value: also when the component does not take that either.
         request["data"] = None
         return
-    answered = confirmed or seen in issued
-    turns = request.get("turns", 0) + answered
+    turns = request.get("turns", 0)
+    if all(other.get("confirmed", True) for other in _requests().values()):
+        # No confirmation brought this run about, so it starts a new chain.
+        turns = 0
+    # The browser answers once with each id.
+    if (confirmed or seen in issued) and seen != request.get("counted"):
+        turns += 1
     if key not in st.session_state or turns > _MOST_TURNS:
         request["data"] = None
         request["show"] = uuid.uuid4().hex
@@ -203,6 +208,7 @@ def _give_way(
         # Only the last ones can still be on their way.
         "issued": dict([*issued.items(), (new_id, state)][-100:]),
         "turns": turns,
+        "counted": seen,
     }
     st.session_state[key] = {
         **copy.deepcopy(state),
